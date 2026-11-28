@@ -1261,7 +1261,26 @@ iframe {
   overflow: auto;
 }
 .test-results .notice {
+  display: block;
   margin-bottom: 10px;
+}
+.debug-command {
+  margin: 0 0 10px 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.terminal-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0 9px;
+  color: var(--text);
+}
+.terminal-command code {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .test-case.failed summary {
   color: var(--danger);

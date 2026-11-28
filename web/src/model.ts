@@ -31,6 +31,7 @@ export interface TestCase {
   name: string;
   passed: boolean;
   detail: string;
+  nodeId?: string;
 }
 export interface Grade {
   cases: TestCase[];

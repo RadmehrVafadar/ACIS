@@ -5,6 +5,18 @@ const path = require('node:path');
 exports.activate = async function activate(context) {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri;
   if (!root) return;
+  const protectedFiles = new Set(JSON.parse(process.env.ACIS_PROTECTED || '[]'));
+  const protection = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+  protection.name = 'Grading protection';
+  protection.text = '$(lock) Protected grading file';
+  protection.tooltip = 'Read-only by default. Grading checks this file against the practice starter.';
+  function showProtection(editor) {
+    if (editor && protectedFiles.has(vscode.workspace.asRelativePath(editor.document.uri, false))) protection.show();
+    else protection.hide();
+  }
+  context.subscriptions.push(protection, vscode.window.onDidChangeActiveTextEditor(showProtection));
+  showProtection(vscode.window.activeTextEditor);
+
   const marker = '/tmp/acis-editor-live';
   fs.writeFileSync(marker, String(process.pid));
   let lastRequest = null;

@@ -138,12 +138,39 @@ export function Dialog({
     </dialog>
   );
 }
+function shellArgument(value: string) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function TerminalCommand({ command, label }: { command: string; label: string }) {
+  const [feedback, setFeedback] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setFeedback('Copied');
+    } catch {
+      setFeedback('Select the command to copy it.');
+    }
+  }
+  return (
+    <div className="terminal-command">
+      <code>{command}</code>
+      <Button type="button" variant="outline" className="secondary small" aria-label={label} onClick={copy}>
+        Copy command
+      </Button>
+      <span role="status">{feedback}</span>
+    </div>
+  );
+}
+
 export function TestResults({
   grade,
   running = false,
+  inWorkbench = false,
 }: {
   grade: Grade | null;
   running?: boolean;
+  inWorkbench?: boolean;
 }) {
   if (!grade)
     return (
@@ -169,11 +196,20 @@ export function TestResults({
       </div>
       {grade.integrity?.length ? (
         <div className="notice danger">
-          Protected files changed. Restore these files to receive a grade.
+          <strong>No tests ran. Protected files changed.</strong>
+          {inWorkbench && (
+            <p>From <code>/workspace</code> in the terminal, restore each file and run the tests again. Your other edits are kept.</p>
+          )}
           <ul>
             {grade.integrity.map((path) => (
               <li key={path}>
                 <code>{path}</code>
+                {inWorkbench && (
+                  <TerminalCommand
+                    label={'Copy restore command for ' + path}
+                    command={'git --literal-pathspecs restore --source="$(git rev-list --max-parents=0 HEAD)" --staged --worktree -- ' + shellArgument(path)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -194,6 +230,16 @@ export function TestResults({
             <span>{test.name}</span>
           </summary>
           <pre>{test.detail || (test.passed ? 'Passed' : 'Failed')}</pre>
+          {inWorkbench && !test.passed && test.nodeId && (
+            <div className="debug-command">
+              <p>Debug this assertion from <code>/workspace</code> in the terminal</p>
+              <TerminalCommand
+                key={test.nodeId}
+                label={'Copy debugger command for ' + test.name}
+                command={'/opt/acis-venv/bin/python -m pytest --pdb -- ' + shellArgument(test.nodeId)}
+              />
+            </div>
+          )}
         </details>
       ))}
       {grade.output && (

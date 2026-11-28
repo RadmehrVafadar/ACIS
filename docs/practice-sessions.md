@@ -63,13 +63,19 @@ The preview offers navigation, reload, device presets, and custom dimensions.
 
 **Run Tests** saves the editor and grades a snapshot with the pack's declared test command.
 The results show assertion details and the terminal output.
+For a failed pytest assertion, expand the case, copy its debugger command, and run it from `/workspace` in the integrated terminal.
+At the `(Pdb)` prompt, inspect a local value with a command such as `p response.content`, then enter `q` to quit.
 Changes after a run mark its result stale.
 **Stop All Tests** cancels the running grader.
 Tests use separate data from the live preview.
 
 The Help menu can reseed live data or reset the entire project.
 A project reset archives the previous workspace and restores the faulty starter.
-Protected files are read-only in the editor and their contents are checked during grading.
+The editor marks the active protected file in the status bar and opens it read-only.
+The terminal and the editor's writable override can still change the workspace.
+If a protected file differs from the practice starter, grading stops before any tests run.
+In **Tests**, copy the restore command for each changed file and run it from `/workspace`, then run the tests again.
+Each command restores that file's staged and working copies from the initial practice commit and preserves your other application edits.
 
 ## Submission and storage
 

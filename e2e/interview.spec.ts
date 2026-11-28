@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 async function renderedReadme(page: Page) {
@@ -11,18 +12,22 @@ async function renderedReadme(page: Page) {
   }, { timeout: 45000, message: 'Candidate README text should be visible inside the editor preview' }).toBe(true)
 }
 
-async function repairInEditor(page: Page, relative: string) {
+async function openFileInEditor(page: Page, relative: string) {
   const name = path.basename(relative)
   const ide = page.frameLocator('iframe[title="Code editor"]')
-  const file = readFileSync(path.resolve('problems/blog-django/workspace', relative), 'utf8').replaceAll(
-    '\r\n',
-    '\n',
-  )
   await ide.getByRole('tab', { selected:true }).first().click()
   await page.keyboard.press('Control+p')
   await ide.locator('.quick-input-widget input').fill(relative)
   await ide.locator('.quick-input-list .monaco-list-row').filter({ hasText: name }).first().click()
-  const editor = ide.locator('.monaco-editor[data-uri$="/' + name + '"]')
+  return ide.locator('.monaco-editor[data-uri$="/' + name + '"]')
+}
+
+async function repairInEditor(page: Page, relative: string) {
+  const file = readFileSync(path.resolve('problems/blog-django/workspace', relative), 'utf8').replaceAll(
+    '\r\n',
+    '\n',
+  )
+  const editor = await openFileInEditor(page, relative)
   await editor.locator('.view-line').first().click()
   await page.keyboard.press('Control+a')
   // Paste is a single editor operation. Typing multiline Python enables Monaco's newline auto-indent.
@@ -31,6 +36,89 @@ async function repairInEditor(page: Page, relative: string) {
   await page.keyboard.press('Control+v')
   await page.keyboard.press('Control+s')
 }
+
+test('protected Django grading tests stay read-only when saved and offer a debugger for each failure', async ({
+  page, request,
+}, info) => {
+  const created = await request.post('/api/attempts', { data: { problemId: 'blog-django', seed: 0 } })
+  expect(created.ok()).toBeTruthy()
+  const { id } = await created.json()
+  await page.goto('/?attempt=' + id)
+  const begin = page.getByRole('button', { name: 'Begin', exact: true })
+  await expect(begin).toBeEnabled({ timeout: 300000 })
+  await begin.click()
+  await renderedReadme(page)
+  const testFile = 'backend/blog/tests/test_posts.py'
+  const workspace = path.resolve('.acis', 'browser-test', process.env.ACIS_E2E_RUN!, 'attempts', id, 'workspace')
+  const original = readFileSync(path.join(workspace, testFile), 'utf8')
+  const editor = await openFileInEditor(page, testFile)
+  const ide = page.frameLocator('iframe[title="Code editor"]')
+  await expect(ide.getByText('Protected grading file', { exact: true })).toBeVisible()
+  await editor.locator('.view-line').first().click()
+  const assertionLine = original.split('\n').findIndex(line => line.trim() === 'assert response.status_code == 201') + 1
+  expect(assertionLine).toBeGreaterThan(0)
+  await page.keyboard.press('Control+g')
+  await ide.locator('.quick-input-widget input').fill(':' + assertionLine)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('End')
+  await page.keyboard.insertText(', response.content')
+  await page.keyboard.press('Control+s')
+  await page.getByRole('button', { name: 'Run Tests', exact: true }).click()
+  await expect.poll(async () => (await (await request.get('/api/attempts/' + id)).json()).testStatus,
+    { timeout: 90000 }).toBe('done')
+  expect(readFileSync(path.join(workspace, testFile), 'utf8')).toBe(original)
+  const failure = page.locator('details.test-case.failed').first()
+  const nodeId = testFile + '::test_create_response_and_values'
+  await expect(failure.locator('.terminal-command code')).toContainText(nodeId)
+  await page.screenshot({ path: info.outputPath('debugger-command.png') })
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await failure.getByRole('button', { name: /Copy debugger command/ }).click()
+  const debuggerCommand = await page.evaluate(() => navigator.clipboard.readText())
+  expect(debuggerCommand).toContain('--pdb')
+  expect(debuggerCommand).toContain(nodeId)
+
+  // The editor's explicit writable override can save a protected edit to the bind-mounted workspace.
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click()
+  await ide.getByRole('tab', { name: 'test_posts.py' }).press('F1')
+  const quickInput = ide.locator('.quick-input-widget input')
+  await quickInput.fill('>File: Set Active Editor Writeable in Session')
+  await ide.locator('.quick-input-list .monaco-list-row').filter({ hasText: 'Set Active Editor Writeable in Session' }).first().click()
+  await editor.getByRole('textbox', { name: 'test_posts.py' }).press('Control+End')
+  await page.keyboard.insertText('# response.content')
+  await page.keyboard.press('Control+s')
+  await expect.poll(() => readFileSync(path.join(workspace, testFile), 'utf8')).toContain('# response.content')
+
+  const git = (...args: string[]) => execFileSync('git', ['-C', workspace, '-c', 'core.autocrlf=false', ...args],
+    { encoding: 'utf8', windowsHide: true })
+  git('add', '--', testFile)
+  git('-c', 'user.name=Learner', '-c', 'user.email=learner@localhost', 'commit', '-qm', 'Inspect the failed response')
+  const appFile = 'backend/blog/views.py'
+  const appEdit = readFileSync(path.join(workspace, appFile), 'utf8') + '\n# learner work\n'
+  writeFileSync(path.join(workspace, appFile), appEdit)
+  git('add', '--', appFile)
+  await page.getByRole('button', { name: 'Run Tests', exact: true }).click()
+  await expect(page.getByText('No tests ran. Protected files changed.', { exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('protected-file-recovery.png') })
+  await page.getByRole('button', { name: 'Copy restore command for ' + testFile }).click()
+  const restore = await page.evaluate(() => navigator.clipboard.readText())
+  await page.getByRole('tab', { name: 'Editor', exact: true }).click()
+  await ide.getByRole('tab', { name: /test_posts.py/ }).press('Control+Shift+Backquote')
+  const terminal = ide.locator('.xterm-helper-textarea')
+  await terminal.focus()
+  await page.keyboard.insertText(restore)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => readFileSync(path.join(workspace, testFile), 'utf8')).toBe(original)
+  expect(git('show', ':' + testFile)).toBe(original)
+  expect(git('show', ':' + appFile)).toBe(appEdit)
+  expect(readFileSync(path.join(workspace, appFile), 'utf8')).toBe(appEdit)
+
+  await page.keyboard.insertText("printf 'p response.status_code\\np response.content[:1]\\nq\\n' | " +
+    debuggerCommand + ' > debugger-output.txt 2>&1')
+  await page.keyboard.press('Enter')
+  const debugLog = path.join(workspace, 'debugger-output.txt')
+  await expect.poll(() => existsSync(debugLog) ? readFileSync(debugLog, 'utf8') : '',
+    { timeout: 45000 }).toMatch(/collected 1 item[\s\S]*test_create_response_and_values[\s\S]*\(Pdb\) 500[\s\S]*\(Pdb\) b['"]/)
+})
 
 test('a Django learner reproduces the failure, repairs actual files in the IDE, and submits a persistent post', async ({
   page,
