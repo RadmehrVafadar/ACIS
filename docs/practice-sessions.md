@@ -51,6 +51,8 @@ Widening the window restores the desktop arrangement.
 
 Use the editor's Explorer, search, Source Control, splits, and Terminal as you would in VS Code.
 Open the command palette with Ctrl+Shift+P and use Quick Open with Ctrl+P.
+Django terminals open in `/workspace` with the exercise's Python environment on `PATH`.
+In Post Creation, run `python -m pytest backend/blog/tests/test_posts.py -k response --pdb` to inspect the failing response.
 In Django packs, **Run and Debug** can launch a debugging session on internal port 8082.
 
 **Run** starts or restarts the real application.
