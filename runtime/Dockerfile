@@ -16,6 +16,8 @@ RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && chown -R coder:coder /opt/acis-venv /opt/acis/extensions /opt/acis/config /home/coder/.cache
 
 ENV PATH="/opt/acis-venv/bin:${PATH}" VIRTUAL_ENV=/opt/acis-venv PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Debian resets PATH when code-server reads the login shell environment for a new terminal.
+RUN printf 'export PATH="%s/bin:$PATH"\n' "$VIRTUAL_ENV" > /etc/profile.d/acis-venv.sh
 COPY --chown=coder:coder workbench /opt/acis/workbench
 COPY --chown=coder:coder extension /opt/acis/extensions/acis.interview-workbench-1.0.0
 WORKDIR /workspace
