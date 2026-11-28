@@ -102,6 +102,7 @@ async function routeWorkbench(context: BrowserContext, problems: Catalog['proble
                 name: 'Creates a post with its author',
                 passed: false,
                 detail: 'Expected 201, got 500',
+                nodeId: "tests/test_posts.py::test_create[author's first draft]",
               },
             ],
             output: '1 failed',
@@ -330,6 +331,9 @@ test('empty panes accept drops and toolbar commands reveal relocated views', asy
   await page.getByRole('button', { name: 'Run Tests', exact: true }).click();
   await expect(right.getByRole('tab', { name: /Tests/, selected: true })).toBeVisible();
   await expect(page.getByText('Expected 201, got 500')).toBeVisible();
+  await expect(page.locator('.terminal-command code')).toHaveText(
+    "/opt/acis-venv/bin/python -m pytest --pdb -- 'tests/test_posts.py::test_create[author'\\''s first draft]'",
+  );
   await page.getByRole('button', { name: 'Toggle question' }).click();
   await expect(right.getByRole('tab', { name: 'Question', selected: true })).toBeVisible();
 });
@@ -692,6 +696,8 @@ test('protected-file grading reports zero credit in the submitted review', async
   await expect(page.locator('.review-score')).toHaveText('Zero credit');
   await expect(page.getByText('Elapsed time 2 min 5 sec.')).toBeVisible();
   await expect(page.getByText('README.md', { exact: true })).toBeVisible();
+  await expect(page.getByText('No tests ran. Protected files changed.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Copy restore command/ })).toHaveCount(0);
   await expect(page.locator('.test-results .count')).toHaveText('Zero credit');
 });
 

@@ -299,19 +299,39 @@ export async function dispose(attempt) {
 }
 
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
-export function parseJUnit(xml) {
+
+function pytestNodeId(item, files) {
+  const className = item['@classname'];
+  if (item.failure === undefined || !className || !item['@name']) return;
+  // Pytest's default JUnit format puts the dotted module and any enclosing classes in classname.
+  for (const file of files) {
+    const moduleName = file.slice(0, -3).replaceAll('/', '.');
+    if (className === moduleName) return file + '::' + item['@name'];
+    if (className.startsWith(moduleName + '.')) {
+      const classes = className.slice(moduleName.length + 1).split('.');
+      return [file, ...classes, item['@name']].join('::');
+    }
+  }
+}
+
+export function parseJUnit(xml, pack) {
   if (!xml?.trim() || XMLValidator.validate(xml) !== true || /<!DOCTYPE/i.test(xml)) {
     throw new Error('The test command did not produce a valid JUnit report.');
   }
   const parsed = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@', processEntities: true, htmlEntities: {},
     parseTagValue: false, trimValues: false }).parse(xml);
+  const pythonFiles = ['django', 'python'].includes(pack?.runtime)
+    ? pack.protected.filter(file => file.endsWith('.py')).sort((a, b) => b.length - a.length) : [];
   const cases = [];
   function collect(suite) {
     for (const item of list(suite.testcase)) {
       const issue = item.failure ?? item.error ?? item.skipped;
       const detail = typeof issue === 'string' ? issue : [issue?.['@message'], issue?.['#text']].filter(Boolean).join('\n');
-      cases.push({ name: String(item['@name'] || 'Unnamed test'), passed: issue === undefined,
-        detail: detail || (item.skipped !== undefined ? 'Skipped' : '') });
+      const result = { name: String(item['@name'] || 'Unnamed test'), passed: issue === undefined,
+        detail: detail || (item.skipped !== undefined ? 'Skipped' : '') };
+      const nodeId = pytestNodeId(item, pythonFiles);
+      if (nodeId) result.nodeId = nodeId;
+      cases.push(result);
     }
     for (const nested of list(suite.testsuite)) collect(nested);
   }
@@ -365,7 +385,7 @@ export async function grade(attempt, pack, onLog = () => {}, signal) {
     const file = path.join(temp, 'report.xml');
     const copy = await docker(['cp', name + ':/tmp/acis-tests.xml', file], { allowFailure: true });
     if (copy.code !== 0) throw new Error('The test runner stopped before writing its report.\n' + log.output.slice(-4000));
-    const cases = parseJUnit(await readFile(file, 'utf8'));
+    const cases = parseJUnit(await readFile(file, 'utf8'), pack);
     const failed = cases.filter(item => !item.passed).length;
     // Mocha exits with its failed assertion count. Pytest reserves codes above 1 for runner errors.
     if (status > 1 && !(pack.runtime === 'node' && status === Math.min(255, failed))) {

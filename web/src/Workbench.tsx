@@ -201,7 +201,7 @@ export default function Workbench({
             ),
             tests: (
               <>
-                <TestResults grade={grade} running={attempt.testStatus === 'running'} />
+                <TestResults grade={grade} running={attempt.testStatus === 'running'} inWorkbench />
                 {attempt.testStatus === 'error' && (
                   <div className="notice danger">
                     {attempt.error || attempt.logs.at(-1) || 'The test runner failed to complete.'}

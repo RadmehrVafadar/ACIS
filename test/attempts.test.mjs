@@ -115,12 +115,17 @@ test('editor lease takeover revokes its predecessor before returning the new cre
 })
 
 test('protected file grading, stale results, archived reset and a clean seed replay', async (t) => {
-  const { store, a } = await fixture(t)
+  const runner = t.mock.fn()
+  const { store, a } = await fixture(t, { grade: runner })
   store.begin(a)
-  fs.appendFileSync(path.join(a.workspace, 'README.md'), '\nedit via terminal')
+  const testFile = 'backend/blog/tests/test_posts.py'
+  fs.appendFileSync(path.join(a.workspace, testFile), '\n# inspecting the response')
   store.test(a)
   await store.graders.get(a.id).job
-  assert.deepEqual(a.grade.integrity, ['README.md'])
+  assert.deepEqual(a.grade.integrity, [testFile])
+  assert.deepEqual(a.grade.cases, [])
+  assert.equal(runner.mock.callCount(), 0)
+  assert.match(a.grade.output, /no tests ran/i)
   fs.appendFileSync(path.join(a.workspace, 'backend/blog/views.py'), '\n# my investigation\n')
   assert.equal(store.view(a, 'first-tab').grade.stale, true)
   const deadline = a.deadline

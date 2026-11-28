@@ -89,6 +89,23 @@ test('pytest numeric XML entities render as the original assertion and line brea
   assert.equal(parseJUnit(xml)[0].detail, 'assert 500 == 201\nHTTP status\nline\ntwo & three');
 });
 
+test('pytest failures identify the exact protected file, class, and param for the debugger', () => {
+  const file = 'backend/blog/tests/test_posts.py';
+  const pack = {runtime:'django', protected:['backend.py', file]};
+  const xml = `<testsuite>
+    <testcase classname="backend.blog.tests.test_posts.TestPost" name="test_create[mixed bag]">
+      <failure>wrong response</failure>
+    </testcase>
+    <testcase classname="backend.blog.tests.test_posts" name="test_passed"/>
+    <testcase classname="backend.blog.tests.test_posts" name="test_skipped"><skipped/></testcase>
+  </testsuite>`;
+  const cases = parseJUnit(xml, pack);
+  assert.equal(cases[0].nodeId, file + '::TestPost::test_create[mixed bag]');
+  assert.equal(cases[1].nodeId, undefined);
+  assert.equal(cases[2].nodeId, undefined);
+  assert.equal(parseJUnit(xml, {...pack, runtime:'node'})[0].nodeId, undefined);
+});
+
 test('Docker binds a real project, serves the IDE, cancels grading, and evaluates a frozen snapshot', {
   skip: process.env.ACIS_DOCKER_TESTS !== '1', timeout: 240000
 }, async () => {

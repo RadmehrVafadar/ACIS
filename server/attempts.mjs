@@ -315,7 +315,7 @@ export class Attempts {
     if (integrity.length)
       return {
         cases: [],
-        output: 'Zero credit. Protected files changed: ' + integrity.join(', '),
+        output: 'No tests ran. Protected files changed: ' + integrity.join(', '),
         integrity,
         revision,
         stale: false,
