@@ -68,7 +68,7 @@ Use `journalctl -u acis` for setup failures.
 
 ## Deploy from GitHub Actions
 
-Put the [Deploy ACIS workflow](../.github/workflows/deploy-acis.yml) on GitHub's default branch and on `prod` so it can be dispatched against `prod`.
+Keep the [published release workflow](../.github/workflows/release.yml) and [Deploy ACIS workflow](../.github/workflows/deploy-acis.yml) on `prod`, the repository's default branch.
 In the `production` GitHub environment, restrict deployments to `prod` and set `ACIS_GCP_PROJECT`, `ACIS_GCP_ZONE`, `ACIS_GCP_VM`, `ACIS_STUDIO_URL`, `ACIS_WIF_PROVIDER`, and `ACIS_DEPLOY_SERVICE_ACCOUNT` as environment variables.
 The first four identify the Compute Engine project, zone, VM, and HTTPS studio URL.
 The last two identify the full Workload Identity Federation provider resource and the dedicated deployment service account email.
@@ -82,7 +82,11 @@ Keep a clean `prod` checkout of the trusted repository at `/opt/acis` and make N
 The script's local TLS check uses `studio.radmehr.ca`, so adjust that hostname when installing on another studio.
 Reinstall the root-owned helper explicitly when changing it.
 
-Open **Actions → Deploy ACIS → Run workflow** and select `prod`.
+To deploy, publish a GitHub release with a tag pointing to the current `prod` commit.
+Publishing a prerelease also triggers deployment, including when you publish a saved draft.
+The release workflow starts **Deploy ACIS** on `prod` and passes the tagged commit.
+If the dispatched commit differs from the tag, the deploy run fails before checking out code or authenticating to Google Cloud.
+To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
 The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.
 The VM rebuilds the checkout and restarts ACIS, then checks it through Caddy and attempts to restore the prior commit if deployment fails.
 Deploy between practice sessions because restarting ACIS disconnects learners.
