@@ -60,6 +60,79 @@ test('preparation is untimed; a single tab can start, reload, and hand off the e
   assert.equal(restored.status, 'active')
 })
 
+test('hosted attempts keep their verified owner and per-user exercise history across restarts', async (t) => {
+  const { a: local, runtime, options } = await fixture(t)
+  const hostedOptions = { ...options, hosted: true, maxWorkbenches: 3 }
+  const store = new Attempts(runtime, hostedOptions)
+  const alice = store.create({ ownerUid: 'bob' }, 'alice')
+  const bob = store.create({}, 'bob')
+  const again = store.create({}, 'alice')
+  await Promise.all(store.tasks.values())
+
+  const restored = new Attempts(runtime, hostedOptions)
+  assert.equal(restored.get(alice.id, 'alice').ownerUid, 'alice')
+  assert.deepEqual([alice.seed, bob.seed, again.seed], ['0', '0', '1'])
+  assert.deepEqual(restored.list('alice').map((item) => item.id).sort(), [alice.id, again.id].sort())
+  assert.deepEqual(restored.list('bob').map((item) => item.id), [bob.id])
+  assert.throws(() => restored.get(alice.id, 'bob'), { status: 404 })
+  assert.throws(() => restored.get(local.id, 'alice'), { status: 404 })
+  assert.throws(() => restored.get(alice.id), { status: 401 })
+  assert.throws(() => restored.list(), { status: 401 })
+  assert.throws(() => restored.create({ ownerUid: 'alice' }), { status: 401 })
+
+  const localStore = new Attempts(runtime, { ...options, maxWorkbenches: 1 })
+  assert.deepEqual(localStore.list().map((item) => item.id), [local.id])
+  assert.throws(() => localStore.get(bob.id), { status: 404 })
+  const freshLocal = localStore.create({ ownerUid: 'bob' })
+  await localStore.tasks.get(freshLocal.id)
+  assert.equal(freshLocal.ownerUid, undefined)
+})
+
+test('hosted capacity is reserved through provisioning, interrupted cleanup and restart', async (t) => {
+  let cleanupFails = true
+  const { runtime, options } = await fixture(t, {
+    dispose: async () => { if (cleanupFails) throw new Error('Docker unavailable') },
+  })
+  const hostedOptions = { ...options, hosted: true, maxWorkbenches: 1 }
+  const store = new Attempts(runtime, hostedOptions)
+  const first = store.create({}, 'alice')
+  try {
+    assert.throws(() => store.create({}, 'bob'), { status: 503 })
+  } finally {
+    await Promise.all(store.tasks.values())
+  }
+  const stopping = store.finish(first, 'stopped')
+  assert.throws(() => store.create({}, 'bob'), { status: 503 })
+  await stopping
+  assert.equal(first.status, 'error')
+
+  const restored = new Attempts(runtime, hostedOptions)
+  assert.throws(() => restored.create({}, 'bob'), { status: 503 })
+  cleanupFails = false
+  restored.retry(restored.get(first.id, 'alice'))
+  await restored.finalizers.get(first.id)
+  const next = restored.create({}, 'bob')
+  await restored.tasks.get(next.id)
+  assert.equal(next.status, 'ready')
+})
+
+test('a workspace that fails to freeze does not delay another hosted deadline', async (t) => {
+  const { runtime, options, advance } = await fixture(t)
+  const store = new Attempts(runtime, { ...options, hosted: true, maxWorkbenches: 2 })
+  const first = store.create({}, 'alice')
+  const second = store.create({}, 'bob')
+  await Promise.all(store.tasks.values())
+  store.begin(first)
+  store.begin(second)
+  fs.renameSync(first.workspace, first.workspace + '-unavailable')
+  advance(second.durationMinutes * 60000)
+  store.tick()
+  await Promise.all(store.finalizers.values())
+  assert.equal(first.status, 'error')
+  assert.equal(second.status, 'review', second.error)
+  assert.equal(second.completionReason, 'expired')
+})
+
 test('reopening a saved API-first blog attempt presents the frontend first', async (t) => {
   const { store, a, runtime, options } = await fixture(t)
   const api = { port: 8080, label: 'API', url: 'http://127.0.0.1:5101/' }
@@ -123,6 +196,7 @@ test('protected file grading, stale results, archived reset and a clean seed rep
   store.test(a)
   await store.graders.get(a.id).job
   assert.deepEqual(a.grade.integrity, [testFile])
+  assert.deepEqual(fs.readdirSync(path.join(store.folder(a), 'runs')), [])
   assert.deepEqual(a.grade.cases, [])
   assert.equal(runner.mock.callCount(), 0)
   assert.match(a.grade.output, /no tests ran/i)
@@ -163,6 +237,7 @@ test('stop aborts a grade; deadline freezes once and persists the final diff and
   await new Promise((resolve) => setImmediate(resolve))
   await store.stopTests(a)
   assert.equal(a.testStatus, 'idle')
+  assert.deepEqual(fs.readdirSync(path.join(store.folder(a), 'runs')), [])
   assert.equal(a.grade, null)
   await store.chat(a, { provider: 'codex', message: 'What does the failure mean?' })
   assert.equal(store.view(a, 'a').review, undefined)

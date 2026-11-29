@@ -1,6 +1,6 @@
 # ACIS Interview Practice
 
-Local AI-assisted repository debugging interviews with Django REST Framework as the default learner stack.
+AI-assisted repository debugging interviews run locally or in an invite-only hosted studio, with Django REST Framework as the default learner stack.
 A Node.js session controller hosts a React shell and provisions code-server, PostgreSQL or MongoDB, and real test runners through Docker Compose.
 
 ## Commands
@@ -9,6 +9,7 @@ A Node.js session controller hosts a React shell and provisions code-server, Pos
 npm ci                                                # install locked platform dependencies
 npm run doctor                                        # check the local Docker engine and Compose
 npm run mock                                          # open the exercise library
+npm run hosted                                        # serve the configured HTTPS studio behind its proxy
 npm run build                                         # build the React assessment UI
 npm run lint                                          # lint JavaScript and TypeScript
 uvx ruff check problems templates                     # lint Python and Django exercise sources
@@ -43,6 +44,7 @@ test/, e2e/         Controller and browser regression coverage
 
 ## Docs
 
+- Before changing hosted access, workspace isolation or VM setup, read [hosted practice](docs/hosted-practice.md).
 - Before changing the learner experience, read the [product brief](PRODUCT.md) and [studio design](DESIGN.md).
 - Before changing lifecycle or student-facing controls, read [practice sessions](docs/practice-sessions.md).
 - Before changing model context or authentication, read [AI coach](docs/ai-coach.md).

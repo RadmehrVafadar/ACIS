@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import http from 'node:http'
 import { createHash } from 'node:crypto'
 import express from 'express'
 import { Attempts } from './attempts.mjs'
@@ -7,39 +8,84 @@ import { catalog } from './packs.mjs'
 import { providers } from './coach.mjs'
 import { root, data, fault } from './files.mjs'
 import * as runtime from './runtime.mjs'
+import { cookieValue, siteCookie } from './hosted.mjs'
+import { WorkspaceGateway } from './workspaces.mjs'
 
 export const instance = createHash('sha256')
   .update(root + '\0' + data)
   .digest('hex')
   .slice(0, 24)
 
-export function application(attempts) {
+export function application(attempts, sessions, gateway) {
   const app = express()
   app.disable('x-powered-by')
   app.use((req, res, next) => {
     const host = req.get('host') || ''
-    if (!/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host))
+    if (sessions) {
+      const { app: site, workspaceDomain } = sessions.config
+      if (host !== site.host) {
+        const suffix = '.' + workspaceDomain + (site.port ? ':' + site.port : '')
+        if (host.endsWith(suffix)) return gateway.router(req, res, next)
+        return res.status(403).json({ error: 'Unknown studio host.' })
+      }
+      res.set('Content-Security-Policy', "frame-ancestors 'self'").set('Referrer-Policy', 'same-origin')
+    } else if (!/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host))
       return res.status(403).json({ error: 'Local connections only.' })
-    if (req.path.startsWith('/api/')) {
-      res.set('Cache-Control', 'no-store')
-      if (req.get('origin') && req.get('origin') !== 'http://' + host)
-        return res.status(403).json({ error: 'Open ACIS in its own browser tab.' })
-      if (req.method !== 'GET' && req.get('sec-fetch-site') === 'cross-site')
-        return res.status(403).json({ error: 'Cross-site request refused.' })
-      if (req.method === 'POST' && !req.is('application/json') && !req.get('X-ACIS-Tab'))
-        return res.status(415).json({ error: 'Send JSON.' })
-    }
+    next()
+  })
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store')
+    const origin = sessions?.config.app.origin || 'http://' + req.get('host')
+    const unsafe = !['GET', 'HEAD'].includes(req.method)
+    if ((req.get('origin') || (sessions && unsafe)) && req.get('origin') !== origin)
+      return res.status(403).json({ error: 'Open ACIS in its own browser tab.' })
+    if (unsafe && req.get('sec-fetch-site') === 'cross-site')
+      return res.status(403).json({ error: 'Cross-site request refused.' })
+    if (req.method === 'POST' && !req.is('application/json') && !req.get('X-ACIS-Tab'))
+      return res.status(415).json({ error: 'Send JSON.' })
     next()
   })
   app.use(express.json({ limit: '100kb' }))
-  app.get('/api/health', (_req, res) => res.json({ app: 'acis', instance }))
-  app.get('/api/catalog', (_req, res) =>
-    res.json({ problems: catalog(), attempts: attempts.list(), providers: providers() }),
+  app.get('/api/health', (_req, res) => res.json(sessions ? { app: 'acis' } : { app: 'acis', instance }))
+  app.get('/api/session', async (req, res) => {
+    if (!sessions) return res.json({ hosted: false })
+    const id = cookieValue(req.headers.cookie, siteCookie)
+    let user = null
+    if (id) {
+      try { user = await sessions.authenticate(id) }
+      catch (err) { if (![401, 403].includes(err.status)) throw err }
+    }
+    res.json({ hosted: true, firebase: sessions.config.firebase, user: user && { email: user.email } })
+  })
+  if (sessions) {
+    const flags = { secure: true, httpOnly: true, sameSite: 'lax', path: '/' }
+    app.post('/api/session', async (req, res) => {
+      const { id, user, maxAge } = await sessions.open(req.body?.idToken)
+      sessions.close(cookieValue(req.headers.cookie, siteCookie))
+      res.cookie(siteCookie, id, { ...flags, maxAge }).json({ email: user.email })
+    })
+    app.delete('/api/session', (req, res) => {
+      sessions.close(cookieValue(req.headers.cookie, siteCookie))
+      gateway.recheck()
+      res.clearCookie(siteCookie, flags).json({ ok: true })
+    })
+    app.use('/api', async (req, res, next) => {
+      req.sessionId = cookieValue(req.headers.cookie, siteCookie)
+      try { req.ownerUid = (await sessions.authenticate(req.sessionId)).uid }
+      catch (err) {
+        if ([401, 403].includes(err.status)) res.set('X-ACIS-Session', 'ended')
+        throw err
+      }
+      next()
+    })
+  }
+  app.get('/api/catalog', (req, res) =>
+    res.json({ problems: catalog(), attempts: attempts.list(req.ownerUid), providers: providers(Boolean(sessions)) }),
   )
-  app.post('/api/attempts', (req, res) => res.status(201).json({ id: attempts.create(req.body || {}).id }))
+  app.post('/api/attempts', (req, res) => res.status(201).json({ id: attempts.create(req.body || {}, req.ownerUid).id }))
   app.param('id', (req, _res, next, id) => {
     try {
-      req.attempt = attempts.get(id)
+      req.attempt = attempts.get(id, req.ownerUid)
       next()
     } catch (err) {
       next(err)
@@ -47,8 +93,10 @@ export function application(attempts) {
   })
   app.get('/api/attempts/:id', (req, res) => {
     attempts.tick()
-    res.json(attempts.view(req.attempt, req.get('X-ACIS-Tab')))
+    const tab = req.get('X-ACIS-Tab'), view = attempts.view(req.attempt, tab)
+    res.json(gateway ? gateway.view(req.attempt, tab, view) : view)
   })
+  if (gateway) app.get('/api/attempts/:id/workspaces/:service/:tab', (req, res) => gateway.launch(req, res))
   app.get('/api/attempts/:id/files', async (req, res) => {
     await attempts.lease(req.attempt, req.get('X-ACIS-Tab'))
     res.json({ files: attempts.files(req.attempt) })
@@ -109,13 +157,24 @@ export function application(attempts) {
   return app
 }
 
-export async function listen(port) {
+export function controllerServer(attempts, sessions) {
+  const gateway = sessions && new WorkspaceGateway(attempts, sessions)
+  const server = http.createServer(application(attempts, sessions, gateway))
+  if (gateway) {
+    server.on('upgrade', (req, socket, head) => gateway.upgrade(req, socket, head))
+    server.on('close', () => gateway.close())
+    server.on('shutdown-workspaces', () => gateway.close())
+  }
+  return server
+}
+
+export async function listen(port, sessions) {
   if (!fs.existsSync(path.join(root, 'dist', 'index.html')))
     throw new Error('Build the assessment UI with npm run build.')
-  const attempts = new Attempts(runtime)
-  const app = application(attempts)
-  const server = await new Promise((resolve, reject) => {
-    const server = app.listen(port, '127.0.0.1', () => resolve(server))
+  const attempts = new Attempts(runtime, { hosted: Boolean(sessions), maxWorkbenches: sessions?.config.maxWorkbenches })
+  const server = controllerServer(attempts, sessions)
+  await new Promise((resolve, reject) => {
+    server.listen(port, '127.0.0.1', resolve)
     server.on('error', reject)
   })
   attempts.tick()
@@ -126,7 +185,9 @@ export async function listen(port) {
   const timer = setInterval(() => attempts.tick(), 500)
   timer.unref()
   const close = async () => {
+    server.emit('shutdown-workspaces')
     clearInterval(timer)
+    await new Promise(resolve => server.close(resolve))
     for (const c of attempts.requests.values()) c.abort()
     await Promise.allSettled([...attempts.items.values()].map((a) => attempts.stopTests(a)))
     await Promise.allSettled([...attempts.tasks.values(), ...attempts.finalizers.values()])
@@ -139,7 +200,6 @@ export async function listen(port) {
           attempts.persist(a)
         }),
     )
-    await new Promise((resolve) => server.close(resolve))
   }
   return { server, attempts, close }
 }

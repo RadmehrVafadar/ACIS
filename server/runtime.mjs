@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -158,6 +158,11 @@ async function publishEditorVerifier(rt, key) {
   await mkdir(dir, { recursive: true });
   const temp = path.join(dir, randomUUID());
   await writeFile(temp, createHash('sha256').update(key).digest('hex'));
+  // A bind mount starts at this directory, even when the controller's private data uses umask 0077.
+  if (process.platform === 'linux') {
+    await chmod(dir, 0o755);
+    await chmod(temp, 0o444);
+  }
   await rename(temp, path.join(dir, 'credential.sha256'));
 }
 
@@ -168,9 +173,13 @@ async function setupVolumes(rt, signal) {
     ...mounts, '--entrypoint', 'chown', rt.image, '1000:1000', ...rt.nodeVolumes.map((_, i) => '/deps' + i)], { signal });
 }
 
+function projectName(id) {
+  return 'acis' + createHash('sha256').update(runtimeDir + '\n' + id).digest('hex').slice(0, 20);
+}
+
 export async function prepare(attempt, pack, { editor = true, onLog = () => {}, signal } = {}) {
   if (!attempt.id || !path.isAbsolute(attempt.workspace)) throw new Error('A workspace and attempt ID are required.');
-  const project = 'acis' + createHash('sha256').update(runtimeDir + '\n' + attempt.id).digest('hex').slice(0, 20);
+  const project = projectName(attempt.id);
   const configDir = path.join(path.dirname(attempt.workspace), '.runtime-' + project);
   await mkdir(configDir, { recursive: true });
   const stateFile = path.join(configDir, 'state.json');
@@ -294,7 +303,17 @@ export async function pauseEditor(attempt, { save = true } = {}) {
 }
 
 export async function dispose(attempt) {
-  if (!attempt.runtime || !existsSync(attempt.runtime.configPath)) return;
+  if (!attempt.runtime) {
+    if (!attempt.workspace || !attempt.id) return;
+    // This manifest is durable before the first Compose operation, including during interrupted setup.
+    const state = path.join(path.dirname(attempt.workspace), '.runtime-' + projectName(attempt.id), 'state.json');
+    try { attempt = { ...attempt, runtime: JSON.parse(await readFile(state, 'utf8')) }; }
+    catch (err) {
+      if (err.code === 'ENOENT') return;
+      throw err;
+    }
+  }
+  if (!existsSync(attempt.runtime.configPath)) return;
   await compose(attempt, ['down', '--volumes', '--remove-orphans', '--timeout', '2']);
 }
 

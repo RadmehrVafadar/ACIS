@@ -43,6 +43,7 @@ export interface PreviewPort {
   port: number;
   label: string;
   url: string;
+  launchUrl?: string;
 }
 export function gradeLabel(grade: Grade | null) {
   if (grade?.integrity?.length) return 'Zero credit';
@@ -163,8 +164,11 @@ export async function api<T>(
     cache: 'no-store',
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok)
+  if (!response.ok) {
+    if (path !== 'session' && response.headers.get('X-ACIS-Session') === 'ended')
+      window.dispatchEvent(new CustomEvent('acis-session-ended', { detail: result.error }));
     throw new HttpError(response.status, result.error || result.message || response.statusText);
+  }
   return result as T;
 }
 export const attemptPath = (id: string) => 'attempts/' + encodeURIComponent(id);

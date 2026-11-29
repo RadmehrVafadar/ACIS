@@ -57,6 +57,7 @@ async function routeWorkbench(context: BrowserContext, problems: Catalog['proble
       url = new URL(request.url()),
       path = url.pathname;
     const reply = (data: unknown, status = 200) => route.fulfill({ status, json: data });
+    if (path === '/api/session') return reply({ hosted: false });
     if (path === '/api/catalog') return reply(catalog);
     if (path.startsWith('/api/attempts/' + attempt.id)) {
       const action = path.split('/')[4];

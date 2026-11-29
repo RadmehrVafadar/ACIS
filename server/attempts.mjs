@@ -7,6 +7,7 @@ import {
   mkdir,
   writeJson,
   copySource,
+  copyWorkspace,
   fault,
   changes,
   protectedChanges,
@@ -39,6 +40,10 @@ export class Attempts {
   constructor(runtime, options = {}) {
     this.runtime = runtime
     this.dir = options.dir || path.join(data, 'attempts')
+    this.hosted = options.hosted === true
+    this.maxWorkbenches = options.maxWorkbenches ?? 2
+    if (this.hosted && (!Number.isSafeInteger(this.maxWorkbenches) || this.maxWorkbenches < 1))
+      throw new Error('Hosted workspace capacity must be a positive integer.')
     this.now = options.now || Date.now
     this.answer = options.answer || answer
     this.items = new Map()
@@ -53,6 +58,7 @@ export class Attempts {
       const file = path.join(this.dir, entry.name, 'state.json')
       if (!entry.isDirectory() || !fs.existsSync(file)) continue
       const a = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if ((a.ownerUid != null) !== this.hosted) continue
       this.items.set(a.id, a)
       if (a.testStatus === 'running') a.testStatus = 'idle'
       if (a.appStatus === 'starting') a.appStatus = 'stopped'
@@ -63,9 +69,15 @@ export class Attempts {
     }
   }
 
-  get(id) {
+  #owner(ownerUid) {
+    if (!this.hosted) return null
+    if (typeof ownerUid !== 'string' || !ownerUid) throw fault('Sign in to access your attempts.', 401)
+    return ownerUid
+  }
+  get(id, ownerUid) {
+    const owner = this.#owner(ownerUid)
     const a = this.items.get(id)
-    if (!a) throw fault('Attempt not found.', 404)
+    if (!a || (a.ownerUid ?? null) !== owner) throw fault('Attempt not found.', 404)
     return a
   }
   folder(a) {
@@ -88,8 +100,10 @@ export class Attempts {
   log(a, line) {
     a.logs = [...a.logs, ...titleLog(line)].slice(-140)
   }
-  list() {
+  list(ownerUid) {
+    const owner = this.#owner(ownerUid)
     return Array.from(this.items.values())
+      .filter((a) => (a.ownerUid ?? null) === owner)
       .sort((a, b) => b.createdAt - a.createdAt)
       .map(({ id, problemId, title, status, seed, deadline, createdAt, completionReason }) => ({
         id,
@@ -166,10 +180,16 @@ export class Attempts {
     return job
   }
 
-  create({ problemId = 'blog-django', seed } = {}) {
+  create({ problemId = 'blog-django', seed } = {}, ownerUid) {
+    const owner = this.#owner(ownerUid)
+    if (this.hosted) {
+      const occupied = [...this.items.values()].filter((a) => a.status !== 'review' && a.status !== 'stopped')
+      if (occupied.length >= this.maxWorkbenches)
+        throw fault('All workbenches are in use. Stop a saved attempt or try again later.', 503)
+    }
     const pack = loadPack(problemId)
     if (!published(pack)) throw fault('Validate this problem before launching it.', 409)
-    seed = String(seed ?? this.list().filter((a) => a.problemId === pack.id).length)
+    seed = String(seed ?? this.list(owner).filter((a) => a.problemId === pack.id).length)
     if (!/^[a-zA-Z0-9._-]{1,64}$/.test(seed))
       throw fault('Use a seed of 1 to 64 letters, digits, dots, underscores, or hyphens.')
     const id = randomUUID(),
@@ -179,7 +199,7 @@ export class Attempts {
     const variant = variantFor(pack, seed)
     materializeGold(pack, starter)
     patchVariant(pack, variant, starter)
-    copySource(starter, workspace)
+    copyWorkspace(starter, workspace)
     // An author can edit or remove the problem pack while an interview is running.
     const debrief = fs
       .readFileSync(path.join(pack.dir, 'instructor', 'variants', variant.id + '.md'), 'utf8')
@@ -187,6 +207,7 @@ export class Attempts {
     writeJson(path.join(folder, 'contract.json'), { ...pack, dir: undefined, project: undefined, debrief })
     const a = {
       id,
+      ownerUid: owner ?? undefined,
       problemId: pack.id,
       title: pack.title,
       description: pack.description,
@@ -341,11 +362,15 @@ export class Attempts {
     const job = (async () => {
       await this.runtime.saveEditors(a)
       controller.signal.throwIfAborted()
-      copySource(a.workspace, snapshot)
-      const grade = await this.evaluate(a, pack, snapshot, controller.signal)
-      controller.signal.throwIfAborted()
-      a.grade = grade
-      a.testStatus = 'done'
+      copyWorkspace(a.workspace, snapshot)
+      try {
+        const grade = await this.evaluate(a, pack, snapshot, controller.signal)
+        controller.signal.throwIfAborted()
+        a.grade = grade
+        a.testStatus = 'done'
+      } finally {
+        fs.rmSync(snapshot, { recursive: true, force: true })
+      }
     })()
       .catch((error) => {
         if (controller.signal.aborted) {
@@ -394,7 +419,7 @@ export class Attempts {
       const archive = path.join(this.folder(a), 'archives', randomUUID())
       mkdir(path.dirname(archive))
       fs.renameSync(a.workspace, archive)
-      copySource(a.starter, a.workspace)
+      copyWorkspace(a.starter, a.workspace)
       a.grade = null
       a.testStatus = 'idle'
       a.appStatus = 'stopped'
@@ -439,7 +464,7 @@ export class Attempts {
         const pack = this.contract(a)
         // Test commands may write files. Keep the submitted source intact for review and retries.
         const gradingCopy = path.join(this.folder(a), 'runs', randomUUID())
-        copySource(a.finalSnapshot, gradingCopy)
+        copyWorkspace(a.finalSnapshot, gradingCopy)
         try {
           a.grade = await this.evaluate(a, pack, gradingCopy, AbortSignal.timeout(600000))
         } finally {

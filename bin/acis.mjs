@@ -67,19 +67,21 @@ async function main() {
     console.log(await doctor())
     return
   }
-  if (command !== 'mock') throw new Error('Use mock, new <id>, validate <id>, or doctor.')
+  if (!['mock', 'hosted'].includes(command)) throw new Error('Use mock, hosted, new <id>, validate <id>, or doctor.')
   process.chdir(root)
   const port = Number(process.env.ACIS_PORT || 4177)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid ACIS_PORT.')
   const base = 'http://127.0.0.1:' + port
   const { listen, instance } = await import('../server/http.mjs')
-  const existing = await fetch(base + '/api/health', { signal: AbortSignal.timeout(1200) })
+  const hosted = command === 'hosted'
+  const existing = !hosted && await fetch(base + '/api/health', { signal: AbortSignal.timeout(1200) })
     .then((r) => r.json())
     .catch(() => null)
   let host
   if (existing?.instance !== instance) {
-    await buildIfNeeded()
-    host = await listen(port)
+    const sessions = hosted ? await (await import('../server/hosted.mjs')).firebaseSessions() : undefined
+    if (!hosted) await buildIfNeeded()
+    host = await listen(port, sessions)
     const close = () => {
       host.close().then(
         () => process.exit(0),
@@ -88,6 +90,10 @@ async function main() {
     }
     process.once('SIGINT', close)
     process.once('SIGTERM', close)
+    if (hosted) {
+      console.log('Serving ' + sessions.config.app.origin + ' behind the HTTPS proxy on ' + base)
+      return
+    }
   }
   let url = base
   if (!values.library && (values.problem !== undefined || values.seed !== undefined)) {

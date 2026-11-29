@@ -17,6 +17,7 @@ Practice a timed AI-assisted coding interview in a real browser IDE with editabl
 
 Install Node.js 22.16 or newer, Git, and Docker Desktop with a running Linux engine.
 On Windows, use its WSL2 backend.
+On Linux, install the `acl` package if your host user has a UID other than 1000.
 From this checkout, run:
 
 ```powershell
@@ -33,6 +34,7 @@ To open a particular exercise directly, run `npm run mock -- --problem room-book
 
 ## Docs
 
+- [Hosted practice on GCP](docs/hosted-practice.md) covers invite-only Google sign-in, private workbenches and two-user staging verification.
 - [Practice sessions](docs/practice-sessions.md) covers the timer, controls, local state, and review.
 - [Configure the coach](docs/ai-coach.md) covers Codex, OpenAI, Gemini, and model selection.
 - [Author a problem](docs/problem-authoring.md) walks through adding, validating, and launching a Django exercise.

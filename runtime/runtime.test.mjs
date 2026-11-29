@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { copyWorkspace } from '../server/files.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { dispose, grade, parseJUnit, pauseEditor, prepare, rotateEditor, saveEditors, startApp } from '../server/runtime.mjs';
 
@@ -106,12 +108,32 @@ test('pytest failures identify the exact protected file, class, and param for th
   assert.equal(parseJUnit(xml, {...pack, runtime:'node'})[0].nodeId, undefined);
 });
 
+test('Compose bounds CPU, memory, processes and logs for every workbench service', {
+  skip: process.env.ACIS_DOCKER_TESTS !== '1'
+}, () => {
+  const config = execFileSync('docker', ['compose', '--file', 'compose.yaml', '--profile', '*', 'config', '--format', 'json'], {
+    cwd: new URL('.', import.meta.url), encoding: 'utf8', windowsHide: true,
+    env: { ...process.env, ACIS_IMAGE: 'acis-workbench:test', ACIS_WORKSPACE: process.cwd() }
+  });
+  const { services } = JSON.parse(config);
+  for (const name of ['workbench', 'app', 'postgres', 'mongo']) {
+    const service = services[name];
+    assert.ok(service.cpus > 0, name + ' CPU quota');
+    assert.ok(Number(service.mem_limit) > 0, name + ' memory quota');
+    assert.equal(service.memswap_limit, service.mem_limit, name + ' swap bound');
+    assert.ok(service.pids_limit > 0, name + ' process limit');
+    assert.equal(service.logging.driver, 'local');
+    assert.match(service.logging.options['max-size'], /^[1-9]\d*m$/);
+    assert.ok(Number(service.logging.options['max-file']) > 0);
+  }
+});
+
 test('Docker binds a real project, serves the IDE, cancels grading, and evaluates a frozen snapshot', {
   skip: process.env.ACIS_DOCKER_TESTS !== '1', timeout: 240000
 }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'acis-runtime-test-'));
   const workspace = path.join(dir, 'workspace');
-  await mkdir(workspace);
+  const starter = path.join(dir, 'starter');
   const attempt = {id: randomUUID(), workspace};
   const pack = {runtime:'node', database:'none', protected:['README.md'], ports:[{port:8000,label:'App',path:'/'}],
     install: ['sh','-c','node --version && python --version && echo dependency > node_modules/test-marker'],
@@ -139,10 +161,11 @@ test('Docker binds a real project, serves the IDE, cancels grading, and evaluate
     `,
     'debug_target.py': "from pathlib import Path\nPath('debug-result.txt').write_text('Python debugger ran')\n"
   };
-  await mkdir(path.join(workspace, '.vscode'));
-  await writeFile(path.join(workspace, '.vscode', 'launch.json'), JSON.stringify({version:'0.2.0',
+  await mkdir(path.join(starter, '.vscode'), { recursive: true });
+  await writeFile(path.join(starter, '.vscode', 'launch.json'), JSON.stringify({version:'0.2.0',
     configurations:[{name:'Debug exercise', type:'debugpy', request:'launch', program:'${workspaceFolder}/debug_target.py'}]}));
-  await Promise.all(Object.entries(files).map(([file, data]) => writeFile(path.join(workspace, file), data)));
+  await Promise.all(Object.entries(files).map(([file, data]) => writeFile(path.join(starter, file), data)));
+  copyWorkspace(starter, workspace);
   try {
     const rt = await prepare(attempt, pack);
     await writeFile(path.join(workspace, 'seed.txt'), 'existing session data');
@@ -176,9 +199,12 @@ test('Docker binds a real project, serves the IDE, cancels grading, and evaluate
     await writeFile(path.join(workspace, 'answer.txt'), 'fixed');
     await pauseEditor(attempt);
     const snapshot = path.join(dir, 'snapshot');
-    await mkdir(snapshot);
-    for (const file of Object.keys(files)) await writeFile(path.join(snapshot,file), await readFile(path.join(workspace,file)));
+    copyWorkspace(workspace, snapshot);
     assert.equal((await grade({...attempt, workspace:snapshot}, pack)).cases[0].passed, true);
+    // A controller can stop during provisioning, before the attempt row saves its runtime.
+    await dispose({ id: attempt.id, workspace });
+    const remaining = execFileSync('docker', ['ps', '-aq', '--filter', 'label=com.docker.compose.project=' + rt.project], { encoding: 'utf8' });
+    assert.equal(remaining.trim(), '');
   } finally {
     if (attempt.runtime) await dispose(attempt);
     await rm(dir,{recursive:true,force:true});

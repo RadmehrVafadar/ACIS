@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { Attempts } from '../server/attempts.mjs'
+import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
+import { controllerServer } from '../server/http.mjs'
+
+async function start(t, server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  return server.address().port
+}
+
+function request(port, host, url, { method = 'GET', cookie, origin, body, form, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: url, method, headers: {
+      host, ...(cookie && { cookie }), ...(origin && { origin }), ...headers,
+      ...(body && { 'content-type': 'application/json' }),
+      ...(form && { 'content-type': 'application/x-www-form-urlencoded' }),
+    } }, res => {
+      let text = ''
+      res.setEncoding('utf8').on('data', part => { text += part })
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text,
+        json: () => JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end(form || (body && JSON.stringify(body)))
+  })
+}
+
+const host = 'studio.example.test'
+const origin = 'https://' + host
+
+test('hosted configuration requires HTTPS, sibling workspace origins and persistent paths', () => {
+  const valid = { ACIS_APP_ORIGIN: origin, ACIS_WORKSPACE_DOMAIN: 'work.example.test',
+    ACIS_DATA_DIR: os.tmpdir(), ACIS_ALLOWED_EMAILS_FILE: path.join(os.tmpdir(), 'invites'),
+    ACIS_FIREBASE_PROJECT_ID: 'acis-beta', ACIS_FIREBASE_API_KEY: 'public-web-key' }
+  assert.equal(hostedConfig(valid).maxWorkbenches, 2)
+  for (const override of [
+    { ACIS_APP_ORIGIN: 'http://' + host }, { ACIS_WORKSPACE_DOMAIN: host },
+    { ACIS_WORKSPACE_DOMAIN: 'work.another.test' }, { ACIS_MAX_WORKBENCHES: '0' },
+    { ACIS_DATA_DIR: '' }, { ACIS_ALLOWED_EMAILS_FILE: 'relative' }, { ACIS_FIREBASE_API_KEY: '' },
+    { FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099' },
+  ]) assert.throws(() => hostedConfig({ ...valid, ...override }))
+})
+
+async function fixture(t, upstream) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-hosted-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const invites = path.join(dir, 'invites')
+  fs.writeFileSync(invites, 'Alice@EXAMPLE.test\nbob@example.test\n')
+  const config = hostedConfig({ ACIS_APP_ORIGIN: origin, ACIS_WORKSPACE_DOMAIN: 'work.example.test',
+    ACIS_DATA_DIR: dir, ACIS_ALLOWED_EMAILS_FILE: invites, ACIS_FIREBASE_PROJECT_ID: 'acis-beta',
+    ACIS_FIREBASE_API_KEY: 'public-web-key' })
+  const claims = (uid) => ({ uid, email: uid + '@example.test', email_verified: uid !== 'unverified',
+    auth_time: Math.floor(Date.now() / 1000) - (uid === 'stale' ? 3600 : 0),
+    firebase: { sign_in_provider: uid === 'password' ? 'password' : 'google.com' } })
+  const sessions = new HostedSessions(config, {
+    verifyIdToken: async (id, revoked) => {
+      assert.equal(revoked, true)
+      if (id === 'invalid') throw Object.assign(new Error('invalid'), { code: 'auth/invalid-id-token' })
+      return claims(id)
+    },
+    createSessionCookie: async id => id,
+    verifySessionCookie: async id => claims(id),
+  })
+  const store = new Attempts({
+    prepare: async () => ({ key: 'a'.repeat(48), editorUrl: upstream + '/' + 'a'.repeat(48) + '/?folder=/workspace',
+      previews: [{ port: 8000, label: 'Blog', url: upstream + '/' }, { port: 8080, label: 'API', url: upstream + '/api/' }] }),
+    startApp: async () => {}, saveEditors: async () => {}, dispose: async () => {},
+  }, { hosted: true, maxWorkbenches: 2, dir: path.join(dir, 'attempts') })
+  const server = controllerServer(store, sessions)
+  const port = await start(t, server)
+  const site = (url, opts = {}) => request(port, host, url, opts)
+  const login = async idToken => {
+    const res = await site('/api/session', { method: 'POST', origin, body: { idToken } })
+    assert.equal(res.status, 200, res.text)
+    const [cookie] = res.headers['set-cookie']
+    for (const flag of ['HttpOnly', 'Secure', 'Path=/', 'SameSite=']) assert.ok(cookie.includes(flag))
+    assert.doesNotMatch(cookie, /;\s*Domain=/i)
+    return cookie.split(';')[0]
+  }
+  return { site, login, port, store, invites, sessions }
+}
+
+test('hosted API accepts only invited Google sessions and scopes every attempt route', async t => {
+  const { site, login, store, invites } = await fixture(t, 'http://127.0.0.1:9000')
+  assert.equal((await site('/api/catalog')).status, 401)
+  assert.equal((await site('/API/catalog')).status, 401)
+  assert.equal((await site('/api/session')).json().user, null)
+  fs.appendFileSync(invites, 'password@example.test\nunverified@example.test\nstale@example.test\n')
+  for (const idToken of ['uninvited', 'unverified', 'password', 'stale', 'invalid']) {
+    const res = await site('/api/session', { method: 'POST', origin, body: { idToken } })
+    assert.ok([401, 403].includes(res.status), idToken + ': ' + res.status)
+    assert.equal(res.headers['set-cookie'], undefined)
+  }
+  const alice = await login('alice'), bob = await login('bob')
+  for (const other of [undefined, 'https://another.example.test']) {
+    assert.equal((await site('/api/attempts', { method: 'POST', origin: other, cookie: alice, body: {} })).status, 403)
+  }
+  const created = await site('/api/attempts', { method: 'POST', origin, cookie: alice, body: { ownerUid: 'bob' } })
+  assert.equal(created.status, 201, created.text)
+  const { id } = created.json()
+  await store.tasks.get(id)
+  assert.deepEqual((await site('/api/catalog', { cookie: bob })).json().attempts, [])
+  assert.deepEqual((await site('/api/catalog', { cookie: alice })).json().attempts.map(a => a.id), [id])
+  for (const action of ['', '/files', '/lease', '/begin', '/run', '/test', '/submit', '/chat', '/reset', '/stop']) {
+    const method = ['', '/files'].includes(action) ? 'GET' : 'POST'
+    assert.equal((await site('/api/attempts/' + id + action, { method, origin, cookie: bob, body: method === 'POST' ? {} : undefined })).status, 404, action)
+  }
+  fs.writeFileSync(invites, 'bob@example.test\n')
+  assert.equal((await site('/api/attempts/' + id, { cookie: alice })).status, 403)
+  assert.equal((await site('/api/session', { method: 'DELETE', origin, cookie: bob })).status, 200)
+  assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
+})
+
+test('Firebase account revocation and session expiry invalidate an existing site session', async t => {
+  const { site, login, sessions } = await fixture(t, 'http://127.0.0.1:9000')
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  const alice = await login('alice'), bob = await login('bob')
+  const checks = t.mock.method(sessions.auth, 'verifySessionCookie', async (id, revoked) => {
+    assert.equal(revoked, true)
+    if (id === 'alice') throw Object.assign(new Error('revoked'), { code: 'auth/session-cookie-revoked' })
+  })
+  now += 61000
+  const denied = await site('/api/catalog', { cookie: alice })
+  assert.equal(denied.status, 401)
+  assert.equal(denied.headers['x-acis-session'], 'ended')
+  now += 8 * 60 * 60 * 1000
+  assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
+  assert.equal(checks.mock.callCount(), 1)
+})
+
+function websocket(port, host, origin, cookie) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: '/socket', headers: {
+      host, origin, cookie, connection: 'Upgrade', upgrade: 'websocket',
+      'sec-websocket-key': 'QUJDREVGR0hJSktMTU5PUA==', 'sec-websocket-version': '13',
+    } })
+    req.on('error', reject)
+    req.on('response', res => { res.resume(); resolve({ status: res.statusCode }) })
+    req.on('upgrade', (res, socket) => resolve({ status: res.statusCode, socket }))
+  })
+}
+
+test('workspace tickets authorize one owner, origin and lease for HTTP and WebSocket', async t => {
+  const received = []
+  const upstream = http.createServer((req, res) => {
+    received.push({ url: req.url, headers: req.headers })
+    res.setHeader('set-cookie', ['demo=works; Domain=example.test; Path=/', '__Host-acis-workspace=bogus; Path=/; Secure'])
+    res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'self' http://localhost:*")
+    res.setHeader('clear-site-data', '"cookies"')
+    if (req.url.endsWith('/redirect')) res.writeHead(302, { location: '/' + 'a'.repeat(48) + '/destination' })
+    res.end('workspace')
+  })
+  upstream.on('upgrade', (req, socket) => {
+    received.push({ url: req.url, headers: req.headers })
+    const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
+    socket.on('error', () => socket.destroy())
+    socket.on('end', () => socket.destroy())
+  })
+  const upstreamPort = await start(t, upstream)
+  const { site, login, port, store, invites } = await fixture(t, 'http://127.0.0.1:' + upstreamPort)
+  const alice = await login('alice'), bob = await login('bob'), tab = 'alice-tab'
+  const { id } = (await site('/api/attempts', { method: 'POST', origin, cookie: alice, body: {} })).json()
+  const base = '/api/attempts/' + id, headers = { 'X-ACIS-Tab': tab }
+  await store.tasks.get(id)
+  for (const action of ['begin', 'run']) {
+    const res = await site(base + '/' + action, { method: 'POST', origin, cookie: alice, headers, body: {} })
+    assert.equal(res.status, 200, res.text)
+    await store.tasks.get(id)
+  }
+  const view = (await site(base, { cookie: alice, headers })).json()
+  assert.doesNotMatch(JSON.stringify(view), /127\.0\.0\.1/)
+  assert.equal(view.previews.length, 2)
+  const services = [view.editorUrl, ...view.previews.map(p => p.launchUrl)]
+  const hosts = new Set()
+  let editor
+  for (const launch of services) {
+    assert.equal((await site(launch, { cookie: bob })).status, 404)
+    const handoff = await site(launch, { cookie: alice })
+    assert.equal(handoff.status, 200, handoff.text)
+    const url = new URL(handoff.text.match(/action="([^"]+)"/)[1])
+    const ticket = handoff.text.match(/name="ticket" value="([^"]+)"/)[1]
+    const exchange = { method: 'POST', origin, form: 'ticket=' + ticket }
+    assert.equal((await request(port, url.host, '/', { cookie: alice })).status, 401)
+    assert.equal((await request(port, url.host, url.pathname, { ...exchange, origin: 'https://other.example.test' })).status, 403)
+    const connected = await request(port, url.host, url.pathname, exchange)
+    assert.equal(connected.status, 303, connected.text)
+    assert.equal((await request(port, url.host, url.pathname, exchange)).status, 403)
+    const grant = connected.headers['set-cookie'][0].split(';')[0]
+    const landing = new URL(connected.headers.location)
+    assert.equal(landing.origin, url.origin)
+    const response = await request(port, url.host, landing.pathname + landing.search, {
+      cookie: [grant, alice, 'demo=browser'].join('; '), headers: { 'x-forwarded-host': 'untrusted.test', authorization: 'Bearer private' },
+    })
+    assert.equal(response.status, 200)
+    assert.equal(response.text, 'workspace')
+    assert.deepEqual(response.headers['set-cookie'], ['demo=works; Path=/'])
+    assert.equal(response.headers['clear-site-data'], undefined)
+    assert.ok(response.headers['content-security-policy'].includes("frame-ancestors 'self' " + origin))
+    assert.equal(received.at(-1).headers.cookie, 'demo=browser')
+    assert.equal(received.at(-1).headers['x-forwarded-host'], undefined)
+    assert.equal(received.at(-1).headers.authorization, undefined)
+    assert.equal(received.at(-1).headers.host, '127.0.0.1:' + upstreamPort)
+    if (!editor) {
+      editor = { url, grant }
+      assert.equal(received.at(-1).url, '/' + 'a'.repeat(48) + '/?folder=/workspace')
+      assert.equal((await request(port, url.host, '/redirect', { cookie: grant })).headers.location, url.origin + '/destination')
+    } else {
+      assert.equal((await request(port, url.host, '/', { cookie: editor.grant })).status, 401)
+      assert.equal((await request(port, url.host, '/edit', { method: 'POST', cookie: grant, origin: editor.url.origin })).status, 403)
+    }
+    hosts.add(url.host)
+  }
+  assert.equal(hosts.size, 3)
+  assert.equal((await websocket(port, editor.url.host, origin, editor.grant)).status, 403)
+  assert.equal((await websocket(port, editor.url.host, editor.url.origin, bob)).status, 401)
+  const ws = await websocket(port, editor.url.host, editor.url.origin, editor.grant)
+  assert.equal(ws.status, 101)
+  try {
+    assert.equal(received.at(-1).headers.origin, 'http://127.0.0.1:' + upstreamPort)
+    assert.equal(received.at(-1).headers.cookie, undefined)
+    const closed = once(ws.socket, 'close', { signal: AbortSignal.timeout(12000) })
+    fs.writeFileSync(invites, 'bob@example.test\n')
+    assert.equal((await request(port, editor.url.host, '/', { cookie: editor.grant })).status, 403)
+    assert.equal((await websocket(port, editor.url.host, editor.url.origin, editor.grant)).status, 403)
+    await closed
+  } finally { ws.socket.destroy() }
+})

@@ -1,6 +1,7 @@
 # AI coach
 
 Open **Assistant settings** from the attempt dashboard or the Help menu to select a provider and model.
+The hosted studio offers OpenAI and Gemini through server-side API keys. [Hosted practice](hosted-practice.md)
 
 ## Connect a provider
 

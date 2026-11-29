@@ -1,6 +1,7 @@
 # AI Coding Interview Studio
 
-ACIS is a local web app for practicing AI-assisted debugging interviews in a real repository.
+ACIS is a web app for practicing AI-assisted debugging interviews in a real repository.
+Learners can run it locally or sign in to an invite-only hosted studio with a Google account.
 The primary workflow is to pick a problem from the library, read the brief, start the timer, reproduce the issue, edit code, and verify the repair.
 Django and PostgreSQL are the primary practice stack.
 The coach is optional, and an interview can be resumed from its saved attempt.

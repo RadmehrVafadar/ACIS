@@ -1,10 +1,12 @@
 # Practice sessions
 
-ACIS runs a single-user assessment server on loopback and gives each attempt a Linux workbench and its own data in Docker.
+The local CLI runs a single-user assessment server on loopback and gives each attempt a Linux workbench and its own data in Docker.
+The hosted studio uses the same interview controls after Google sign-in. [Hosted practice](hosted-practice.md)
 
 ## Starting
 
 Run `npm run doctor` to check the Docker engine and Compose.
+On Linux, install the `acl` package when the controller's UID differs from the workbench UID 1000.
 On Windows the launcher also checks the per-user Docker Desktop installation when the current shell has a stale PATH.
 Start Docker Desktop if the engine is unavailable.
 The default address is `http://127.0.0.1:4177`.

@@ -1,6 +1,6 @@
 import { LazyMotion, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
-import App from './App';
+import Session from './Session';
 import '@fontsource-variable/bricolage-grotesque';
 import './theme.css';
 import './styles.css';
@@ -12,7 +12,7 @@ if (root) {
   createRoot(root).render(
     <MotionConfig reducedMotion="user">
       <LazyMotion features={loadMotionFeatures}>
-        <App />
+        <Session />
       </LazyMotion>
     </MotionConfig>,
   );

@@ -32,7 +32,7 @@ function validUrl(value: string, base: string) {
 }
 function PortFrame({ port }: { port: PreviewPort }) {
   const root = new URL(port.url, location.href).href;
-  const [url, setUrl] = useState(root),
+  const [url, setUrl] = useState(port.launchUrl || root),
     [input, setInput] = useState(root),
     [trail, setTrail] = useState([root]),
     [index, setIndex] = useState(0),

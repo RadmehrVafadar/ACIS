@@ -1,0 +1,5 @@
+# The certificate must cover both names, including the wildcard.
+studio.example.com, *.work.example.com {
+	tls /etc/caddy/tls/studio-chain.pem /etc/caddy/tls/studio-key.pem
+	reverse_proxy 127.0.0.1:4177
+}

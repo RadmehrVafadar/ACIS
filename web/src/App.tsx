@@ -10,6 +10,7 @@ import {
   Keyboard,
   LibraryBig,
   Lock,
+  LogOut,
   Moon,
   RotateCcw,
   SlidersHorizontal,
@@ -36,7 +37,7 @@ const Workbench = lazy(() => import('./Workbench'));
 type Modal = 'settings' | 'instructions' | 'reset' | 'reset-data' | 'submit' | { stop: PastAttempt } | null;
 const studioName = 'AI Coding Interview Studio';
 const empty: Catalog = { problems: [], attempts: [], providers: [] };
-export default function App() {
+export default function App({ account }: { account?: { email: string; onSignOut: () => void } }) {
   const [route, setRoute] = useState<Route>(readRoute),
     [catalog, setCatalog] = useState<Catalog>(empty),
     [loaded, setLoaded] = useState(false);
@@ -49,7 +50,7 @@ export default function App() {
     [help, setHelp] = useState(false);
   const [theme, setTheme] = useState(() => readLocal<'dark' | 'light'>('acis-theme', 'dark'));
   const [settings, setSettings] = useState(() =>
-    readLocal<CoachSettings>('acis-coach', { provider: 'codex', models: {} }),
+    readLocal<CoachSettings>(account ? 'acis-hosted-coach' : 'acis-coach', { provider: account ? 'openai' : 'codex', models: {} }),
   );
   const pulse = useRef<() => void>(() => {}),
     menu = useRef<HTMLDivElement>(null),
@@ -161,8 +162,8 @@ export default function App() {
     writeLocal('acis-theme', theme);
   }, [theme]);
   useEffect(() => {
-    writeLocal('acis-coach', settings);
-  }, [settings]);
+    writeLocal(account ? 'acis-hosted-coach' : 'acis-coach', settings);
+  }, [settings, account]);
   useEffect(() => {
     document.title = attempt?.title ? attempt.title + ' - ' + studioName : studioName;
   }, [attempt?.title]);
@@ -261,7 +262,7 @@ export default function App() {
             <span
               role="img"
               className={'connection ' + (connectionError ? 'offline' : '')}
-              title={connectionError ? 'Reconnecting to local runtime' : 'Connected to local runtime'}
+              title={connectionError ? 'Reconnecting to the runtime' : 'Connected to the runtime'}
               aria-label={connectionError ? 'Disconnected' : 'Connected'}
             >
               <Signal size={16} />
@@ -309,6 +310,12 @@ export default function App() {
                   <LibraryBig />
                   Practice library
                 </button>
+                {account && (
+                  <button onClick={account.onSignOut} title={account.email}>
+                    <LogOut />
+                    Sign out
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { data, mkdir, protectedChanges } from './files.mjs'
+import { data, mkdir, protectedChanges, copyWorkspace } from './files.mjs'
 import { loadPack, markValidated, materializeGold, packDigest, patchVariant } from './packs.mjs'
 import * as docker from './runtime.mjs'
 
@@ -37,8 +37,8 @@ export async function validate(id, { runtime = docker, log = console.log } = {})
     workspace = path.join(folder, 'workspace')
   const clean = path.join(folder, 'correct')
   mkdir(folder)
-  materializeGold(pack, workspace)
   materializeGold(pack, clean)
+  copyWorkspace(clean, workspace)
   const attempt = { id: 'check-' + randomUUID(), workspace }
   async function grade(label, expected = 0) {
     const result = await runtime.grade(attempt, pack, log, AbortSignal.timeout(600000))

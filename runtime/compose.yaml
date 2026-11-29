@@ -1,4 +1,15 @@
+x-limits: &limits
+  cpus: 1
+  mem_limit: 512m
+  memswap_limit: 512m
+  pids_limit: 256
+  logging:
+    driver: local
+    options:
+      max-size: 5m
+      max-file: "2"
 x-workspace: &workspace
+    <<: *limits
     image: ${ACIS_IMAGE:?}
     working_dir: /workspace
     environment:
@@ -24,10 +35,13 @@ x-workspace: &workspace
 services:
   workbench:
     <<: *workspace
+    mem_limit: 1g
+    memswap_limit: 1g
   app:
     <<: *workspace
     network_mode: service:workbench
   postgres:
+    <<: *limits
     image: postgres:16-alpine
     profiles: [postgres]
     environment:
@@ -42,6 +56,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
   mongo:
+    <<: *limits
     image: mongo:8.0
     profiles: [mongo]
     healthcheck:

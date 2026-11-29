@@ -1,0 +1,22 @@
+[Unit]
+Description=ACIS hosted practice studio
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/srv/acis
+ConditionPathIsMountPoint=/srv/acis
+
+[Service]
+User=acis
+Group=acis
+SupplementaryGroups=docker
+WorkingDirectory=/opt/acis
+EnvironmentFile=/etc/acis/studio.env
+UMask=0077
+ExecStartPre=+/bin/sh /opt/acis/deploy/workspace-firewall.sh
+ExecStart=/usr/bin/node /opt/acis/bin/acis.mjs hosted
+Restart=on-failure
+TimeoutStopSec=6min
+
+[Install]
+WantedBy=multi-user.target
