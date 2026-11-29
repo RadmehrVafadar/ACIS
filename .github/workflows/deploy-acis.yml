@@ -1,6 +1,12 @@
 name: Deploy ACIS
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 'Release commit (leave empty for a manual deployment)'
+        type: string
+        required: false
 
 concurrency:
   group: acis-production
@@ -21,6 +27,14 @@ jobs:
       VM: ${{ vars.ACIS_GCP_VM }}
       STUDIO: ${{ vars.ACIS_STUDIO_URL }}
     steps:
+      - name: Check the release commit
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if [[ -n "$RELEASE_SHA" && "$RELEASE_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::The release tag must point to the current prod commit ($GITHUB_SHA)."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
