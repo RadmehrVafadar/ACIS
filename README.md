@@ -10,7 +10,7 @@ Practice a timed AI-assisted coding interview in a real browser IDE with editabl
 - Django exercises in room scheduling, parcel scan retries, invoice reconciliation, and ticket pagination.
 - The reference publishing exercise in Node.js and MongoDB.
 - Live application previews, real test failures, source changes, and post-interview review.
-- An optional coach using your Codex login, OpenAI API key, or Gemini API key.
+- An optional coach with local Codex CLI, API-key providers, or Gemini through the hosted studio’s Google Cloud identity.
 - File-based problem authoring with a scaffold command and a validator.
 
 ## Quick start

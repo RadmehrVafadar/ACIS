@@ -6,6 +6,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { applicationDefault } from 'firebase-admin/app'
 import { Attempts } from '../server/attempts.mjs'
 import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
 import { controllerServer } from '../server/http.mjs'
@@ -118,6 +119,48 @@ test('hosted API accepts only invited Google sessions and scopes every attempt r
   assert.equal((await site('/api/attempts/' + id, { cookie: alice })).status, 403)
   assert.equal((await site('/api/session', { method: 'DELETE', origin, cookie: bob })).status, 200)
   assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
+})
+
+test('an invited learner can select Gemini and send only selected context through the studio VM identity', async t => {
+  const previous = process.env
+  process.env = { ...previous, GEMINI_API_KEY: '', ACIS_VERTEX_PROJECT: 'acis-beta',
+    ACIS_VERTEX_LOCATION: 'global', ACIS_VERTEX_MODEL: 'gemini-test', ACIS_VERTEX_MAX_OUTPUT_TOKENS: '512' }
+  t.after(() => { process.env = previous })
+  const adc = t.mock.method(applicationDefault(), 'getAccessToken', async () => ({ access_token: 'test-adc' }))
+  const generate = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://aiplatform.googleapis.com/v1/projects/acis-beta/locations/global/publishers/google/models/gemini-test:generateContent')
+    assert.equal(init.headers.Authorization, 'Bearer test-adc')
+    const request = JSON.parse(init.body)
+    assert.equal(request.generationConfig.maxOutputTokens, 512)
+    assert.deepEqual(request.labels, { acis_feature: 'coach' })
+    assert.match(request.systemInstruction.parts[0].text, /coach/)
+    assert.equal(request.tools, undefined)
+    const input = JSON.parse(request.contents[0].parts[0].text)
+    assert.deepEqual(input.files, [{ name: 'note.txt', content: 'selected context' }])
+    assert.equal(input.message, 'What should I check?')
+    assert.equal(input.tests, undefined)
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'private', thought: true }, { text: 'Read the failing assertion.' }] } }] })
+  })
+  const { site, login, store } = await fixture(t, 'http://127.0.0.1:9000')
+  const cookie = await login('alice')
+  const catalog = await site('/api/catalog', { cookie })
+  const gemini = catalog.json().providers.find(p => p.id === 'gemini')
+  assert.equal(gemini.available, true)
+  assert.equal(gemini.model, 'gemini-test')
+  assert.equal(gemini.connection, 'vertex')
+  assert.doesNotMatch(catalog.text, /test-adc|acis-beta/)
+  const post = (url, body) => site(url, { method: 'POST', origin, cookie, body, headers: { 'x-acis-tab': 'alice-tab' } })
+  const { id } = (await post('/api/attempts', {})).json()
+  await store.tasks.get(id)
+  const route = '/api/attempts/' + id
+  assert.equal((await post(route + '/begin', {})).status, 200)
+  fs.writeFileSync(path.join(store.get(id, 'alice').workspace, 'note.txt'), 'selected context')
+  const reply = await post(route + '/chat', { provider: 'gemini', model: 'old-browser-override',
+    message: 'What should I check?', files: ['note.txt'], maxOutputTokens: 99999 })
+  assert.equal(reply.status, 200, reply.text)
+  assert.equal(reply.json().content, 'Read the failing assertion.')
+  assert.equal(adc.mock.callCount(), 1)
+  assert.equal(generate.mock.callCount(), 1)
 })
 
 test('Firebase account revocation and session expiry invalidate an existing site session', async t => {

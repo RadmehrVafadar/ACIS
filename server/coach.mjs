@@ -42,7 +42,8 @@ function signedIn(command) {
   return value
 }
 
-export function providers(hosted = false) {
+export function providers(hosted = false, vertex) {
+  const vertexModel = hosted ? vertex?.model : undefined
   return [
     ...(hosted ? [] : [{
       id: 'codex',
@@ -59,8 +60,9 @@ export function providers(hosted = false) {
     {
       id: 'gemini',
       label: 'Gemini',
-      available: Boolean(process.env.GEMINI_API_KEY),
-      model: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+      available: Boolean(vertexModel || process.env.GEMINI_API_KEY),
+      model: vertexModel || process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+      ...(vertexModel && { connection: 'vertex' }),
     },
   ]
 }
@@ -216,14 +218,15 @@ export async function hostedAnswer(provider, model, input, signal, http = fetch)
   return answer
 }
 
-export async function answer(attempt, body, history, signal) {
-  const provider = providers(Boolean(attempt.ownerUid)).find((p) => p.id === body.provider)
+export async function answer(attempt, body, history, signal, vertex) {
+  const provider = providers(Boolean(attempt.ownerUid), vertex).find((p) => p.id === body.provider)
   if (!provider) throw fault('Choose Codex CLI, OpenAI, or Gemini.')
-  const model = body.model || provider.model
+  const model = provider.connection === 'vertex' ? provider.model : body.model || provider.model
   if (model && (typeof model !== 'string' || !/^[\w.:-]{1,100}$/.test(model)))
     throw fault('Invalid model name.')
   const input = coachInput(attempt, body, history)
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(90000)])
+  if (provider.connection === 'vertex') return vertex.generate(input, instruction, deadline)
   return provider.id === 'codex'
     ? codexAnswer(codexCommand(), input, model, deadline)
     : hostedAnswer(provider.id, model, input, deadline)

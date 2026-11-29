@@ -16,6 +16,7 @@ import {
 } from './files.mjs'
 import { loadPack, published, materializeGold, patchVariant, variantFor } from './packs.mjs'
 import { answer } from './coach.mjs'
+import { createVertexCoach } from './vertex.mjs'
 
 const elapsed = (a, now) => a.deadline && a.deadline <= now
 const titleLog = (text) =>
@@ -41,6 +42,7 @@ export class Attempts {
     this.runtime = runtime
     this.dir = options.dir || path.join(data, 'attempts')
     this.hosted = options.hosted === true
+    this.vertex = this.hosted ? createVertexCoach() : undefined
     this.maxWorkbenches = options.maxWorkbenches ?? 2
     if (this.hosted && (!Number.isSafeInteger(this.maxWorkbenches) || this.maxWorkbenches < 1))
       throw new Error('Hosted workspace capacity must be a positive integer.')
@@ -522,7 +524,7 @@ export class Attempts {
     const controller = new AbortController()
     this.requests.set(a.id, controller)
     try {
-      const content = await this.answer(a, body, chat.messages, controller.signal)
+      const content = await this.answer(a, body, chat.messages, controller.signal, this.vertex)
       this.active(a)
       chat.messages.push({ role: 'user', content: body.message.trim() }, { role: 'assistant', content })
       if (!existing) a.chats.push(chat)
