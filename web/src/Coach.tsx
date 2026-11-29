@@ -19,6 +19,13 @@ import { api, attemptPath, errorMessage } from './model';
 import type { Attempt, CoachSettings, Provider } from './model';
 import { Dialog, IconButton, Spinner, TextMarkdown } from './ui';
 
+const connectionHints = {
+  codex: 'Uses your local Codex CLI sign-in.',
+  openai: 'Reads OPENAI_API_KEY from the host.',
+  gemini: 'Reads GEMINI_API_KEY from the host.',
+  vertex: 'Uses the studio’s Google Cloud identity.',
+};
+
 export function Settings({
   providers,
   settings,
@@ -31,6 +38,7 @@ export function Settings({
   onClose: () => void;
 }) {
   const provider = providers.find((p) => p.id === settings.provider);
+  const studioModel = provider?.connection === 'vertex';
   return (
     <Dialog title="Assistant settings" onClose={onClose}>
       <div className="dialog-body">
@@ -53,9 +61,10 @@ export function Settings({
           </NativeSelect>
         </div>
         <label className="form-label">
-          Model override
+          {studioModel ? 'Studio model' : 'Model override'}
           <Input
-            value={settings.models[settings.provider] || ''}
+            readOnly={studioModel}
+            value={studioModel ? provider.model : settings.models[settings.provider] || ''}
             placeholder={provider?.model || 'Provider default'}
             maxLength={100}
             spellCheck={false}
@@ -71,11 +80,7 @@ export function Settings({
           <span className={'status-dot ' + (provider?.available ? '' : 'off')} />
           <span>
             {provider?.available ? 'Connection configured.' : 'Connection unavailable.'}{' '}
-            {settings.provider === 'codex'
-              ? 'Uses your local Codex CLI sign-in.'
-              : settings.provider === 'openai'
-                ? 'Reads OPENAI_API_KEY from the host.'
-                : 'Reads GEMINI_API_KEY from the host.'}
+            {connectionHints[provider?.connection ?? settings.provider]}
           </span>
         </div>
       </div>
@@ -155,7 +160,7 @@ export function Coach({
         {
           chatId: id || undefined,
           provider: settings.provider,
-          model: settings.models[settings.provider] || undefined,
+          model: provider.connection === 'vertex' ? undefined : settings.models[settings.provider] || undefined,
           message: question,
           files,
           includeTests,

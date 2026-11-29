@@ -631,6 +631,34 @@ test('polling preserves editor and chat focus; grading, contextual coaching and 
   await expect(page.getByRole('heading', { name: 'Instructor debrief' })).toBeVisible();
 });
 
+test('an invited learner can select the studio Gemini model and send a coaching question', async ({ page, context }) => {
+  const { catalog, lastChat } = await routeWorkbench(context);
+  catalog.providers = [
+    { id: 'openai', label: 'OpenAI', available: false, model: '' },
+    { id: 'gemini', label: 'Gemini', available: true, model: 'gemini-test', connection: 'vertex' },
+  ];
+  await context.route(origin + '/api/session', route => route.fulfill({
+    json: { hosted: true, user: { email: 'alice@example.test' } },
+  }));
+  await page.addInitScript(() => localStorage.setItem('acis-hosted-coach', JSON.stringify({
+    provider: 'openai', models: { gemini: 'old-browser-model' },
+  })));
+  await page.goto(origin + '/?attempt=test-attempt');
+  await page.getByRole('button', { name: 'Begin' }).click();
+  await page.getByRole('button', { name: 'OpenAI', exact: true }).click();
+  await page.getByLabel('Provider', { exact: true }).selectOption('gemini');
+  const model = page.getByLabel('Studio model');
+  await expect(model).toHaveValue('gemini-test');
+  await expect(model).not.toBeEditable();
+  await expect(page.getByText(/studio’s Google Cloud identity/)).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByLabel('Message the AI assistant').fill('Where should I look?');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Check the HTTP status and compare the saved object with the response.')).toBeVisible();
+  expect(lastChat().provider).toBe('gemini');
+  expect(lastChat()).not.toHaveProperty('model');
+});
+
 test('the expired review centers the shield in its tile', async ({ page, context }, info) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'review';

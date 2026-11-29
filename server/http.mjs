@@ -80,7 +80,7 @@ export function application(attempts, sessions, gateway) {
     })
   }
   app.get('/api/catalog', (req, res) =>
-    res.json({ problems: catalog(), attempts: attempts.list(req.ownerUid), providers: providers(Boolean(sessions)) }),
+    res.json({ problems: catalog(), attempts: attempts.list(req.ownerUid), providers: providers(Boolean(sessions), attempts.vertex) }),
   )
   app.post('/api/attempts', (req, res) => res.status(201).json({ id: attempts.create(req.body || {}, req.ownerUid).id }))
   app.param('id', (req, _res, next, id) => {

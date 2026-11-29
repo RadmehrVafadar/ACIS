@@ -12,6 +12,7 @@ export interface Provider {
   label: string;
   available: boolean;
   model: string;
+  connection?: 'vertex';
 }
 export interface PastAttempt {
   id: string;
