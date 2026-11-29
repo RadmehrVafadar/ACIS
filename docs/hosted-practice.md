@@ -66,6 +66,27 @@ One controller process owns the persistent directory, deadlines and capacity.
 The sample requires the mounted disk before it starts.
 Use `journalctl -u acis` for setup failures.
 
+## Deploy from GitHub Actions
+
+Put the [Deploy ACIS workflow](../.github/workflows/deploy-acis.yml) on GitHub's default branch and on `prod` so it can be dispatched against `prod`.
+In the `production` GitHub environment, restrict deployments to `prod` and set `ACIS_GCP_PROJECT`, `ACIS_GCP_ZONE`, `ACIS_GCP_VM`, `ACIS_STUDIO_URL`, `ACIS_WIF_PROVIDER`, and `ACIS_DEPLOY_SERVICE_ACCOUNT` as environment variables.
+The first four identify the Compute Engine project, zone, VM, and HTTPS studio URL.
+The last two identify the full Workload Identity Federation provider resource and the dedicated deployment service account email.
+
+Limit the federation trust to this repository, the `prod` branch, and the deployment workflow.
+Use a dedicated OS Login identity with IAP access to TCP 22 on the target VM and only the instance and project read permissions required by `gcloud compute ssh`.
+Verify administrative access before enabling OS Login on an existing VM, since it changes how SSH users are authorized. [GitHub federation setup](https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines) · [OS Login setup](https://docs.cloud.google.com/compute/docs/oslogin/set-up-oslogin)
+
+Install the [deployment script](../deploy/acis-deploy.sh) as a root-owned executable at `/usr/local/sbin/acis-deploy` and grant the deploy identity passwordless `sudo` for that command only.
+Keep a clean `prod` checkout of the trusted repository at `/opt/acis` and make Node 22 and npm available on the system PATH.
+The script's local TLS check uses `studio.radmehr.ca`, so adjust that hostname when installing on another studio.
+Reinstall the root-owned helper explicitly when changing it.
+
+Open **Actions → Deploy ACIS → Run workflow** and select `prod`.
+The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.
+The VM rebuilds the checkout and restarts ACIS, then checks it through Caddy and attempts to restore the prior commit if deployment fails.
+Deploy between practice sessions because restarting ACIS disconnects learners.
+
 ## Access and capacity
 
 The controller exchanges a recent Firebase Google credential with a verified, invited email for an eight-hour, host-only browser session.

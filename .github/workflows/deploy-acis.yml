@@ -1,0 +1,49 @@
+name: Deploy ACIS
+
+on: workflow_dispatch
+
+concurrency:
+  group: acis-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.ACIS_GCP_PROJECT }}
+      ZONE: ${{ vars.ACIS_GCP_ZONE }}
+      VM: ${{ vars.ACIS_GCP_VM }}
+      STUDIO: ${{ vars.ACIS_STUDIO_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint && npm run lint:docs && npm run typecheck && npm test && npm run build
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.ACIS_WIF_PROVIDER }}
+          service_account: ${{ vars.ACIS_DEPLOY_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy the tested commit
+        run: |
+          set -euo pipefail
+          status=$(gcloud compute instances describe "$VM" --project="$PROJECT" --zone="$ZONE" --format='value(status)')
+          if [[ "$status" != RUNNING ]]; then
+            echo "ACIS VM is $status. Start it before deploying." >&2
+            exit 1
+          fi
+          gcloud compute ssh "$VM" --project="$PROJECT" --zone="$ZONE" --tunnel-through-iap \
+            --quiet --command="sudo -n /usr/local/sbin/acis-deploy $GITHUB_SHA"
+      - name: Verify public HTTPS
+        run: curl --fail --silent --show-error --max-time 10 "${STUDIO%/}/api/health"
