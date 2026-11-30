@@ -12,10 +12,11 @@ npm run mock                                          # open the exercise librar
 npm run hosted                                        # serve the configured HTTPS studio behind its proxy
 npm run build                                         # build the React assessment UI
 npm run lint                                          # lint JavaScript and TypeScript
-uvx ruff check problems templates                     # lint Python and Django exercise sources
+uvx ruff check problems templates deploy test         # lint exercise and operational Python sources
 npm run lint:docs                                     # lint Markdown
 npm run typecheck                                     # check UI and browser test types
 npm test                                              # exercise the controller, packs, coach and report parsing
+uv run --no-project python -m unittest discover -s test -p test_idle_stop.py  # check hosted idle shutdown
 node --test --test-name-pattern="deadline" test/attempts.test.mjs  # run one regression
 npm run test:e2e                                      # exercise the actual browser IDE and shell
 npm run problem:validate -- blog-django                # validate all Django publishing variants on Docker
