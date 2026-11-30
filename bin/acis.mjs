@@ -15,7 +15,7 @@ async function buildIfNeeded() {
   const time = fs.existsSync(index) ? fs.statSync(index).mtimeMs : 0
   const inputs = [
     ...sourceFiles(web).map((f) => path.join(web, f)),
-    ...['package-lock.json', 'vite.config.ts'].map((f) => path.join(root, f)),
+    ...['package-lock.json', 'vite.config.ts', 'deploy/publish-studio.ts'].map((f) => path.join(root, f)),
   ]
   if (inputs.every((file) => fs.statSync(file).mtimeMs <= time)) return
   const { build } = await import('vite')
