@@ -104,6 +104,8 @@ The gateway removes its own cookies before contacting a container.
 Only hosted attempts owned by the signed-in UID appear in the library.
 The local CLI continues to serve ownerless attempts on loopback.
 On Linux, fresh workspaces and disposable grading copies grant the controller and workbench UID 1000 access to existing files and future saves.
+The grader stores pytest's cache in the container's `/tmp` so the controller can remove the grading copy after each run.
+After resolving a grading error on an expired or submitted attempt, choose **Retry setup** on its dashboard to grade the saved submission.
 
 The default cap is two unfinished attempts, including setup, grading and cleanup retries.
 Use **Stop** to release an unused prepared attempt.

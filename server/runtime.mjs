@@ -395,7 +395,9 @@ export async function grade(attempt, pack, onLog = () => {}, signal) {
   try {
     // A fresh container gives the grader its own report path and process lifetime.
     // Only the dependency volumes and test database are shared with this attempt.
-    await compose(attempt, ['run', '--detach', '-T', '--no-deps', '--name', name, 'workbench',
+    // Pytest can create its cache without granting the host controller write access.
+    await compose(attempt, ['run', '--detach', '-T', '--no-deps', '--name', name,
+      '--env', 'PYTEST_ADDOPTS=-o cache_dir=/tmp/acis-pytest-cache', 'workbench',
       'timeout', '--kill-after=3s', '235s', ...pack.test]);
     created = true;
     cancellation.throwIfAborted();

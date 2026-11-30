@@ -432,6 +432,33 @@ test('a cleanup failure can be retried after restart without grading the submiss
   assert.equal(cleanups, 2)
 })
 
+test('Run Tests reports the failing Django checks and removes the grading snapshot', {
+  skip: process.env.ACIS_DOCKER_TESTS !== '1', timeout: 240000,
+}, async (t) => {
+  let snapshotHasCache
+  const { store, a } = await fixture(t, {
+    ...docker,
+    async grade(run, ...args) {
+      const result = await docker.grade(run, ...args)
+      // Check before cleanup so this also catches the regression on hosts that share the grader's UID.
+      snapshotHasCache = fs.existsSync(path.join(run.workspace, '.pytest_cache'))
+      return result
+    },
+  })
+  try {
+    assert.equal(a.status, 'ready', a.error)
+    store.begin(a)
+    store.test(a)
+    await store.graders.get(a.id).job
+    assert.equal(a.testStatus, 'done', a.error)
+    assert.deepEqual(a.grade.cases.map((c) => c.passed), [false, false])
+    assert.equal(snapshotHasCache, false, 'pytest left its cache in the grading snapshot')
+    assert.deepEqual(fs.readdirSync(path.join(store.folder(a), 'runs')), [])
+  } finally {
+    await docker.dispose(a)
+  }
+})
+
 test('Docker grades an expired Django attempt after its containers and volumes are gone', {
   skip: process.env.ACIS_DOCKER_TESTS !== '1', timeout: 240000,
 }, async (t) => {
