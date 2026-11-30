@@ -303,7 +303,7 @@ export class Attempts {
       images,
       logs,
       editorUrl: own && status === 'active' ? a.runtime?.editorUrl : null,
-      previews: own && status === 'active' && appStatus === 'running' ? previewTabs(a) : [],
+      previews: own && status === 'active' && (appStatus === 'starting' || appStatus === 'running') ? previewTabs(a) : [],
       appStatus,
       testStatus,
       grade,

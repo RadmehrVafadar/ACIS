@@ -147,6 +147,9 @@ test('reopening a saved API-first blog attempt presents the frontend first', asy
   const attempt = restored.get(a.id)
   await restored.lease(attempt, 'first-tab')
   assert.deepEqual(restored.view(attempt, 'first-tab').previews, [blog, api])
+  attempt.appStatus = 'starting'
+  assert.deepEqual(restored.view(attempt, 'first-tab').previews, [blog, api])
+  assert.deepEqual(restored.view(attempt, 'other-tab').previews, [])
 })
 
 test('editor lease takeover revokes its predecessor before returning the new credential', async (t) => {

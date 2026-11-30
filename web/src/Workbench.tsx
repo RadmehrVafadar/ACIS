@@ -21,6 +21,7 @@ import { useWorkbenchLayout } from './workbench-layout';
 
 export default function Workbench({
   attempt,
+  awaitingRun,
   providers,
   settings,
   action,
@@ -29,6 +30,7 @@ export default function Workbench({
   refresh,
 }: {
   attempt: Attempt;
+  awaitingRun: boolean;
   providers: Provider[];
   settings: CoachSettings;
   action: (path: string) => Promise<boolean>;
@@ -39,6 +41,7 @@ export default function Workbench({
   const workspace = useWorkbenchLayout();
   const [runMenu, setRunMenu] = useState(false);
   const [previewPort, setPreviewPort] = useState<number | null>(null);
+  const [portBeforeRun, setPortBeforeRun] = useState<number | null>(null);
   const [illustration, setIllustration] = useState<string | null>(null),
     [zoom, setZoom] = useState(1);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -60,6 +63,7 @@ export default function Workbench({
   }, [runMenu]);
   function run() {
     setRunMenu(false);
+    setPortBeforeRun(previewPort ?? attempt.previews[0]?.port ?? null);
     setPreviewPort(null);
     workspace.reveal('preview');
     void action('run');
@@ -70,6 +74,7 @@ export default function Workbench({
   }
   const grade = attempt.grade;
   const score = grade ? gradeLabel(grade) : '';
+  const starting = awaitingRun || attempt.appStatus === 'starting';
   return (
     <main className="workbench">
       <div className="desk">
@@ -91,9 +96,9 @@ export default function Workbench({
                 className="run-button"
                 aria-label="Run"
                 onClick={run}
-                disabled={busy || attempt.appStatus === 'starting'}
+                disabled={busy || starting}
               >
-                {attempt.appStatus === 'starting' ? (
+                {starting ? (
                   <Spinner />
                 ) : (
                   <Play size={13} fill="currentColor" />
@@ -109,7 +114,7 @@ export default function Workbench({
               </IconButton>
               {runMenu && (
                 <div className="menu run-menu">
-                  <button onClick={run} disabled={busy}>
+                  <button onClick={run} disabled={busy || starting}>
                     <RotateCw size={14} />
                     Restart application
                   </button>
@@ -193,6 +198,7 @@ export default function Workbench({
               <Preview
                 ports={attempt.previews}
                 selectedPort={previewPort}
+                portBeforeRun={awaitingRun ? portBeforeRun : undefined}
                 onSelectPort={setPreviewPort}
                 status={attempt.appStatus}
                 disabled={busy}

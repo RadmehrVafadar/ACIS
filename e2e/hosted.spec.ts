@@ -78,7 +78,12 @@ test('two invited learners open private HTTPS workbenches and reopen their own r
     await preview.getByRole('button', { name: 'Sign In' }).click()
     await expect(preview.getByRole('heading', { name: 'Discover Stories' })).toBeVisible()
     expect(await preview.locator('html').evaluate(() => location.hostname)).toBe(aliceId + '-p8000.work.acis.test')
+    await page.route('**/workspaces/p8080/*', route => route.fulfill({
+      status: 404, json: { error: 'Workspace service unavailable.' },
+    }), { times: 1 })
     await page.getByRole('button', { name: 'API 8080' }).click()
+    await expect(preview.locator('body')).toContainText('Workspace service unavailable.')
+    await page.getByRole('button', { name: 'Reload preview' }).click()
     await expect(preview.locator('body')).toContainText('Blog API is running.')
     expect(await preview.locator('html').evaluate(() => location.hostname)).toBe(aliceId + '-p8080.work.acis.test')
     await page.getByRole('button', { name: 'Run Tests', exact: true }).click()

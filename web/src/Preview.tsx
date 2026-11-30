@@ -85,7 +85,7 @@ function PortFrame({ port }: { port: PreviewPort }) {
   }, [dims, preset]);
   function display(next: string) {
     reported.current = next;
-    setUrl(next);
+    setUrl(next === root && port.launchUrl ? port.launchUrl : next);
     setInput(next);
     setError('');
     setReload((count) => count + 1);
@@ -226,6 +226,7 @@ function PortFrame({ port }: { port: PreviewPort }) {
 export function Preview({
   ports,
   selectedPort,
+  portBeforeRun,
   onSelectPort,
   status,
   onRun,
@@ -233,54 +234,63 @@ export function Preview({
 }: {
   ports: PreviewPort[];
   selectedPort: number | null;
+  portBeforeRun?: number | null;
   onSelectPort: (port: number) => void;
   status: string;
   onRun: () => void;
   disabled: boolean;
 }) {
   const port = ports.find((p) => p.port === selectedPort) ?? ports[0];
-  if (status !== 'running' || !port)
-    return (
-      <div className="blank">
-        <div className="blank-icon">
-          {status === 'starting' ? <Spinner /> : <Monitor size={25} />}
-        </div>
-        <h3>
-          {status === 'starting'
-            ? 'Starting application'
-            : status === 'error'
-              ? 'Application failed to start'
-              : 'Application preview'}
-        </h3>
-        <p>
-          {status === 'starting'
-            ? 'Waiting for the project services to be ready.'
-            : status === 'error'
-              ? 'Inspect the workspace output and try Run again.'
-              : 'Run the project to open its live preview.'}
-        </p>
-        {status !== 'starting' && (
-          <Button variant="outline" className="secondary small" disabled={disabled} onClick={onRun}>
-            Run project
-          </Button>
-        )}
-      </div>
-    );
+  const starting = portBeforeRun !== undefined || status === 'starting';
+  // Keep the existing document until the first fresh status, even if a different port is selected.
+  const framePort = portBeforeRun === undefined ? port : ports.find((p) => p.port === portBeforeRun);
   return (
     <div className="preview">
-      <div className="port-tabs" role="group" aria-label="Preview ports">
-        {ports.map((p) => (
-          <button
-            className={port.port === p.port ? 'selected' : ''}
-            aria-pressed={port.port === p.port}
-            key={p.port}
-            onClick={() => onSelectPort(p.port)}
-          >
-            {p.label} <code>{p.port}</code>
-          </button>
-        ))}
-      </div>
-      <PortFrame port={port} key={port.port} />
+      {port && (starting || status === 'running') && (
+        <div className="port-tabs" role="group" aria-label="Preview ports">
+          {ports.map((p) => (
+            <button
+              className={port.port === p.port ? 'selected' : ''}
+              aria-pressed={port.port === p.port}
+              key={p.port}
+              onClick={() => onSelectPort(p.port)}
+            >
+              {p.label} <code>{p.port}</code>
+            </button>
+          ))}
+        </div>
+      )}
+      {status === 'running' && framePort && (
+        <div className="preview" hidden={starting}>
+          <PortFrame port={framePort} key={framePort.port} />
+        </div>
+      )}
+      {(starting || status !== 'running' || !port) && (
+        <div className="blank">
+          <div className="blank-icon">
+            {starting ? <Spinner /> : <Monitor size={25} />}
+          </div>
+          <h3>
+            {starting
+              ? 'Starting application'
+              : status === 'error'
+                ? 'Application failed to start'
+                : 'Application preview'}
+          </h3>
+          <p>
+            {starting
+              ? 'Waiting for the project services to be ready.'
+              : status === 'error'
+                ? 'Inspect the workspace output and try Run again.'
+                : 'Run the project to open its live preview.'}
+          </p>
+          {!starting && (
+            <Button variant="outline" className="secondary small" disabled={disabled} onClick={onRun}>
+              Run project
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

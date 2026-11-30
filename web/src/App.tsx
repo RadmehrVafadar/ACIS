@@ -44,6 +44,9 @@ export default function App({ account }: { account?: { email: string; onSignOut:
   const [attempt, setAttempt] = useState<Attempt | null>(null),
     [lease, setLease] = useState<'unknown' | 'held' | 'blocked'>('unknown'),
     [pending, setPending] = useState(0);
+  const [runRequest, setRunRequest] = useState<{ id: string; posted: boolean } | null>(null);
+  const awaitingRun = runRequest !== null && runRequest.id === route.id;
+  const postingRun = awaitingRun && !runRequest.posted;
   const [error, setError] = useState(''),
     [connectionError, setConnectionError] = useState(''),
     [modal, setModal] = useState<Modal>(null),
@@ -107,7 +110,10 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     setLease('unknown');
     setConnectionError('');
     setError('');
-    if (!route.id) return;
+  }, [route.id]);
+  useEffect(() => {
+    // A poll begun before Run was accepted can still describe the previous process.
+    if (!route.id || postingRun) return;
     const path = attemptPath(route.id),
       controller = new AbortController();
     let timer = 0,
@@ -141,6 +147,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
         }
         if (!controller.signal.aborted) {
           setAttempt(next);
+          setRunRequest((run) => run?.id === next.id && run.posted ? null : run);
           setConnectionError('');
         }
       } catch (e) {
@@ -163,7 +170,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
       clearTimeout(timer);
       pulse.current = () => {};
     };
-  }, [route.id]);
+  }, [route.id, postingRun]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     writeLocal('acis-theme', theme);
@@ -204,6 +211,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     if (!id) return false;
     setPending((n) => n + 1);
     setError('');
+    if (name === 'run') setRunRequest({ id, posted: false });
     try {
       await api(attemptPath(id) + '/' + name, 'POST', {});
       if (currentId.current === id) refresh();
@@ -215,6 +223,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
       }
       return false;
     } finally {
+      if (name === 'run') setRunRequest((run) => run?.id === id ? { id, posted: true } : run);
       setPending((n) => n - 1);
     }
   }
@@ -424,6 +433,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
           <Workbench
             key={currentAttempt.id}
             attempt={currentAttempt}
+            awaitingRun={awaitingRun}
             providers={catalog.providers}
             settings={settings}
             action={action}

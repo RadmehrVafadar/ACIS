@@ -59,8 +59,9 @@ In Django packs, **Run and Debug** can launch a debugging session on internal po
 
 **Run** starts or restarts the real application.
 Run, Run Tests, and Startup output select their tab in whichever pane holds it.
-The blog opens on the **Blog 8000** tab, where you can sign in and exercise the application.
-Select **API 8080** to inspect the backend.
+**Run** selects **Blog 8000** by default, where you can sign in and exercise the application.
+You can select **API 8080** during startup, and the selected port opens as soon as the application is ready.
+If a hosted preview fails to open, choose **Reload preview** to retry from the studio.
 The preview offers navigation, reload, device presets, and custom dimensions.
 
 **Run Tests** saves the editor and grades a snapshot with the pack's declared test command.
