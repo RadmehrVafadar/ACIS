@@ -13,7 +13,8 @@ Learners open the studio URL and choose **Sign in with Google**.
    For a replacement VM to retain live exercise databases, also place Docker's data root on persistent storage.
    Back up the attempt directory and Docker volumes.
    For shared history, database-backed reservations and VM replacement, follow [hosted attempt storage](attempt-storage.md).
-3. Point `studio.example.com` and `*.work.example.com` at the VM's reserved address.
+3. For direct VM hosting, point `studio.example.com` and `*.work.example.com` at the VM's reserved address.
+   For automatic startup, route the studio hostname through [studio wake-up](studio-wake.md) and keep workspace DNS on the VM.
    Replace these names throughout with two sibling names under a registrable domain you control.
    Provision and renew a certificate covering the studio and the workspace wildcard, for example using a DNS challenge.
    Allow public HTTPS to the reverse proxy.
@@ -45,11 +46,12 @@ ACIS_MAX_WORKBENCHES=2
 ACIS_PORT=4177
 ```
 
-Create `/etc/acis/invited-emails` as a root-owned file readable by `acis`, with one Google email per line.
+For file-based invitations, create `/etc/acis/invited-emails` as a root-owned file readable by `acis`, with one Google email per line.
 Add an email to invite someone or remove its line to withdraw access.
 Addresses are case-insensitive and edits take effect on the next protected request.
 An empty file denies everyone.
 Existing workbench streams are checked every five seconds.
+With automatic startup, both services use the same Secret Manager invite list as described in [studio wake-up](studio-wake.md).
 
 Install the certificate and key at the paths in the Caddyfile, readable by Caddy.
 Edit its two DNS names and upstream port to match the environment file.
@@ -91,6 +93,7 @@ sudo systemctl enable --now acis-idle-stop.timer
 If HTTPS times out before a TCP connection is established, check the VM state and Compute Engine system events.
 After starting a stopped VM, use `sudo journalctl -b -1 -u acis-idle-stop.service --utc` to check the previous boot's shutdown decision.
 Verify recovery with a fresh browser session and an HTTPS GET to `/api/health`.
+With the wake service configured, an invited learner can start the VM by signing in at the usual studio URL.
 
 ## Deploy from GitHub Actions
 
@@ -113,7 +116,7 @@ Publishing a prerelease also triggers deployment, including when you publish a s
 The release workflow starts **Deploy ACIS** on `prod` and passes the tagged commit.
 If the dispatched commit differs from the tag, the deploy run fails before checking out code or authenticating to Google Cloud.
 To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
-Pull requests to `prod` and production deployments run `npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts` with Chromium and Docker Compose on the GitHub runner.
+Pull requests to `prod` and production deployments run the interview, hosted and studio wake-up Playwright suites with Chromium and Docker Compose on the GitHub runner.
 The verification job supplies a disposable PostgreSQL service for the shared storage and hosted browser tests.
 The interview and hosted workspace tests must pass before the deployment job can authenticate to Google Cloud.
 If an interview test fails, open the `interview-test-results` artifact for its Playwright trace and screenshots.
@@ -129,7 +132,8 @@ Deploy between practice sessions because restarting ACIS disconnects learners.
 The controller exchanges a recent Firebase Google credential with a verified, invited email for an eight-hour, host-only browser session.
 Signing out invalidates the session and its workspace grants.
 Restarting the controller requires signing in again.
-Firebase account revocation is rechecked every minute during use, and the email allowlist is checked on every protected request. [Firebase session cookies](https://firebase.google.com/docs/auth/admin/manage-cookies)
+Firebase account revocation is rechecked every minute during use.
+Every protected request checks the invite list, with shared secret reads cached for up to five seconds during an existing session. [Firebase session cookies](https://firebase.google.com/docs/auth/admin/manage-cookies)
 
 The editor, frontend and API each have an HTTPS origin unique to their attempt and service.
 The studio posts a single-use launch ticket into the iframe, and the gateway checks the session, owner and editing tab on HTTP and WebSocket access.
