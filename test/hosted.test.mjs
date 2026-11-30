@@ -121,6 +121,21 @@ test('hosted API accepts only invited Google sessions and scopes every attempt r
   assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
 })
 
+test('simultaneous preparations share one reservation per signed-in learner', async t => {
+  const { site, login, store } = await fixture(t, 'http://127.0.0.1:9000')
+  const alice = await login('alice'), bob = await login('bob')
+  const prepare = (cookie, problemId) => site('/api/attempts', {
+    method: 'POST', origin, cookie, body: { problemId, ownerUid: 'bob' },
+  })
+  const results = await Promise.all([prepare(alice, 'blog-django'), prepare(alice, 'blog-node')])
+  await Promise.all(store.tasks.values())
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 409])
+  assert.match(results.find(r => r.status === 409).json().error, /Recent attempts/i)
+  assert.equal(store.list('alice').length, 1)
+  assert.equal((await prepare(bob, 'blog-node')).status, 201)
+  await Promise.all(store.tasks.values())
+})
+
 test('an invited learner defaults to the studio Gemini model and receives the hourly limit', async t => {
   const previous = process.env
   process.env = { ...previous, GEMINI_API_KEY: '', ACIS_VERTEX_PROJECT: 'acis-beta',

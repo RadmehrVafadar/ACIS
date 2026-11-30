@@ -19,6 +19,9 @@ import { answer } from './coach.mjs'
 import { createVertexCoach } from './vertex.mjs'
 
 const elapsed = (a, now) => a.deadline && a.deadline <= now
+const unstartedTimeoutMs = 15 * 60_000
+const cleanupRetryMs = 60_000
+const ungraded = (reason) => reason === 'stopped' || reason === 'unstarted'
 const titleLog = (text) =>
   stripVTControlCharacters(String(text))
     .split(/\r?\n/)
@@ -62,6 +65,8 @@ export class Attempts {
       const a = JSON.parse(fs.readFileSync(file, 'utf8'))
       if ((a.ownerUid != null) !== this.hosted) continue
       this.items.set(a.id, a)
+      // Older ready workspaces have only their creation time to anchor the reservation.
+      if (this.hosted && a.status === 'ready') a.beginBy ??= a.createdAt + unstartedTimeoutMs
       if (a.testStatus === 'running') a.testStatus = 'idle'
       if (a.appStatus === 'starting') a.appStatus = 'stopped'
       if (a.status === 'preparing') {
@@ -186,8 +191,10 @@ export class Attempts {
     const owner = this.#owner(ownerUid)
     if (this.hosted) {
       const occupied = [...this.items.values()].filter((a) => a.status !== 'review' && a.status !== 'stopped')
+      if (occupied.some((a) => a.ownerUid === owner))
+        throw fault('You already have an unfinished attempt. Open it from Recent attempts.', 409)
       if (occupied.length >= this.maxWorkbenches)
-        throw fault('All workbenches are in use. Stop a saved attempt or try again later.', 503)
+        throw fault('All workbenches are in use. Try again when a workspace is free.', 503)
     }
     const pack = loadPack(problemId)
     if (!published(pack)) throw fault('Validate this problem before launching it.', 409)
@@ -244,14 +251,28 @@ export class Attempts {
     a.error = null
     return this.background(a, async (signal) => {
       a.runtime = await this.runtime.prepare(a, pack, { onLog: (line) => this.log(a, line), signal })
-      if (a.status === 'preparing') a.status = a.deadline ? 'active' : 'ready'
+      const now = this.now()
+      if (a.status !== 'preparing' || this.#releaseIfUnstarted(a, now)) return
+      a.status = a.deadline ? 'active' : 'ready'
+      if (this.hosted && a.status === 'ready') a.beginBy ??= now + unstartedTimeoutMs
     })
+  }
+
+  #releaseIfUnstarted(a, now) {
+    if (!this.hosted || a.deadline || a.completionReason || !['preparing', 'ready', 'error'].includes(a.status))
+      return false
+    if (now < (a.beginBy ?? a.createdAt + unstartedTimeoutMs)) return false
+    this.finish(a, 'unstarted')
+    return true
   }
 
   begin(a) {
     if (a.status === 'active') return
+    const now = this.now()
+    if (this.#releaseIfUnstarted(a, now) || a.completionReason === 'unstarted')
+      throw fault('The workspace reservation expired. Prepare a new attempt from the library.', 409)
     if (a.status !== 'ready') throw fault('The workspace must be ready before starting.', 409)
-    a.deadline = this.now() + a.durationMinutes * 60000
+    a.deadline = now + a.durationMinutes * 60000
     a.status = 'active'
     this.persist(a)
   }
@@ -297,6 +318,7 @@ export class Attempts {
       status,
       error,
       deadline,
+      beginBy: status === 'ready' ? a.beginBy : undefined,
       durationMinutes,
       createdAt,
       prompt,
@@ -432,8 +454,8 @@ export class Attempts {
   }
 
   finish(a, reason) {
-    const stopping = reason === 'stopped'
-    if (a.completionReason && stopping !== (a.completionReason === 'stopped'))
+    const stopping = ungraded(reason)
+    if (a.completionReason && stopping !== ungraded(a.completionReason))
       throw fault('This attempt has already ended.', 409)
     if (this.finalizers.has(a.id)) return this.finalizers.get(a.id)
     if (a.status === 'review' || a.status === 'stopped') return Promise.resolve()
@@ -449,8 +471,10 @@ export class Attempts {
     const job = (async () => {
       this.requests.get(a.id)?.abort()
       this.taskControllers.get(a.id)?.abort()
+      // Hosted editor access starts at Begin. Expired reservations have no learner edits to snapshot.
+      const unstarted = a.completionReason === 'unstarted'
       // Capture saved files at submission, before Docker or an in-flight workspace task can delay it.
-      if (!a.finalSnapshot) {
+      if (!unstarted && !a.finalSnapshot) {
         const snapshot = path.join(this.folder(a), 'final-' + randomUUID())
         copySource(a.workspace, snapshot)
         a.finalSnapshot = snapshot
@@ -460,7 +484,7 @@ export class Attempts {
       if (stopping && !a.review) {
         a.grade = null
         a.testStatus = 'idle'
-        a.review = { diff: changes(a.starter, a.finalSnapshot) }
+        a.review = { diff: unstarted ? '' : changes(a.starter, a.finalSnapshot) }
       } else if (!a.review) {
         await this.runtime.pauseEditor(a, { save: false })
         const pack = this.contract(a)
@@ -479,11 +503,13 @@ export class Attempts {
       a.finishedAt ??= this.now()
       this.persist(a)
       await this.runtime.dispose(a)
+      delete a.cleanupRetryAt
       a.status = stopping ? 'stopped' : 'review'
     })()
       .catch((error) => {
         a.error = error.message
         a.status = 'error'
+        if (a.completionReason === 'unstarted') a.cleanupRetryAt = this.now() + cleanupRetryMs
         this.log(a, error.message)
       })
       .finally(() => {
@@ -495,14 +521,14 @@ export class Attempts {
   }
 
   tick() {
+    const now = this.now()
     for (const a of this.items.values()) {
-      if (
-        a.status === 'finalizing' || a.status === 'stopping' ||
-        (['active', 'preparing', 'error'].includes(a.status) &&
-          !a.completionReason &&
-          elapsed(a, this.now()))
-      )
+      const retryCleanup = a.status === 'error' && a.completionReason === 'unstarted' && a.cleanupRetryAt <= now
+      if (a.status === 'finalizing' || a.status === 'stopping' || retryCleanup)
         this.finish(a, a.completionReason || 'expired')
+      else if (['active', 'preparing', 'error'].includes(a.status) && !a.completionReason && elapsed(a, now))
+        this.finish(a, 'expired')
+      else this.#releaseIfUnstarted(a, now)
     }
   }
   retry(a) {

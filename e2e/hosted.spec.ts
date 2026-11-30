@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 
 test.use({
   ignoreHTTPSErrors: true,
@@ -31,6 +32,43 @@ async function begin(page: Page) {
   }).first()).toBeVisible({ timeout: 90000 })
   return id
 }
+
+test('an unused hosted workspace releases its Docker resources and the learner can prepare again', async ({ page }) => {
+  const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)
+  let offset = 0
+  const hosted = await startHostedFixture(() => Date.now() + offset)
+  try {
+    await login(page, hosted.origin, 'alice')
+    const exercise = page.getByRole('region', { name: 'Exercises' }).getByRole('button', { name: /Post Creation.*Django/i })
+    await exercise.click()
+    await expect(page.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 240000 })
+    const url = page.url()
+    const id = new URL(url).searchParams.get('attempt')
+    const project = hosted.attempts.get(id, 'alice').runtime.project
+    const filter = 'label=com.docker.compose.project=' + project
+    const resources = (command: string[]) => execFileSync('docker', [...command, '--filter', filter], { encoding: 'utf8' }).trim()
+    expect(resources(['ps', '-aq'])).not.toBe('')
+    expect(resources(['volume', 'ls', '-q'])).not.toBe('')
+    await expect(page.getByText(/begin by/i)).toBeVisible()
+
+    await page.goto(hosted.origin)
+    await exercise.click()
+    await expect(page.getByRole('alert')).toContainText(/unfinished attempt/i)
+    offset += 15 * 60_000
+    // Catalog requests do not run workspace cleanup. The controller must reclaim the slot on its own.
+    await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/catalog')).json()).attempts[0].status),
+      { timeout: 60000 }).toBe('stopped')
+    expect(resources(['ps', '-aq'])).toBe('')
+    expect(resources(['volume', 'ls', '-q'])).toBe('')
+    await page.goto(url)
+    await expect(page.getByText(/released.*before.*interview.*started/i)).toBeVisible()
+    await page.getByRole('button', { name: 'Replay this seed' }).click()
+    await expect(page.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 240000 })
+    expect(new URL(page.url()).searchParams.get('attempt')).not.toBe(id)
+  } finally {
+    await hosted.close()
+  }
+})
 
 test('two invited learners open private HTTPS workbenches and reopen their own review', async ({ page, browser }) => {
   const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)

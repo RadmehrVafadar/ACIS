@@ -260,6 +260,10 @@ export function Library({
   );
 }
 
+function isCleanup(attempt: Attempt) {
+  return attempt.completionReason === 'stopped' || attempt.completionReason === 'unstarted';
+}
+
 function dashboardCopy(attempt: Attempt) {
   switch (attempt.status) {
     case 'active':
@@ -277,7 +281,7 @@ function dashboardCopy(attempt: Attempt) {
     case 'stopping':
       return { heading: 'Stopping attempt', detail: 'Closing the workspace.', button: 'Stopping' };
     case 'error': {
-      const cleanup = attempt.completionReason === 'stopped';
+      const cleanup = isCleanup(attempt);
       return {
         heading: cleanup ? 'Workspace cleanup failed' : 'Workspace setup failed',
         detail: attempt.error || attempt.logs.at(-1),
@@ -287,7 +291,9 @@ function dashboardCopy(attempt: Attempt) {
     default:
       return {
         heading: 'Before you begin',
-        detail: 'Your timer starts when you select Begin. You can leave and return to this attempt from the library.',
+        detail: attempt.beginBy
+          ? `Begin by ${new Date(attempt.beginBy).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} to keep this workspace. Your interview timer starts when you select Begin.`
+          : 'Your timer starts when you select Begin. You can leave and return to this attempt from the library.',
         button: attempt.status === 'ready' ? 'Begin' : 'Preparing workspace',
       };
   }
@@ -314,7 +320,7 @@ export function Dashboard({
     ready = attempt.status === 'ready',
     failed = attempt.status === 'error';
   const { heading, detail, button } = dashboardCopy(attempt);
-  const logName = attempt.completionReason === 'stopped'
+  const logName = isCleanup(attempt)
     ? 'Cleanup log'
     : attempt.status === 'finalizing' ? 'Submission log' : 'Preparation log';
   return (
@@ -416,7 +422,9 @@ export function Review({
           <h2>{stopped ? 'Attempt stopped' : 'Interview complete'}</h2>
           <p>
             {stopped
-              ? 'You ended this attempt without a grade.'
+              ? attempt.completionReason === 'unstarted'
+                ? 'The workspace was released before the interview started.'
+                : 'You ended this attempt without a grade.'
               : attempt.completionReason === 'expired'
                 ? 'The interview timer expired.'
                 : 'Your submission has been saved.'}

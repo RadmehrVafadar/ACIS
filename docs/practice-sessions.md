@@ -25,6 +25,9 @@ Select **Resume** to reopen the most recent active interview, or choose a specif
 The same seed in the same pack version recreates the same starting code with fresh application data.
 The dashboard shows the seed alongside the stack and duration.
 Opening or preparing an attempt leaves the timer at its full allocation.
+In the hosted studio, each learner can have one unfinished attempt across the library.
+Select **Begin** by the time on the dashboard, 15 minutes after the workspace first becomes ready.
+If that time passes, the studio releases the workspace and keeps the ungraded attempt in **Recent attempts**.
 
 ## During the interview
 

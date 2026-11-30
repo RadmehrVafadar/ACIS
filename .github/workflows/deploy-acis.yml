@@ -49,7 +49,7 @@ jobs:
         id: interview
         run: |
           npm run doctor
-          npm run test:e2e -- e2e/interview.spec.ts
+          npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts
       - uses: actions/upload-artifact@v7
         if: failure() && steps.interview.outcome == 'failure'
         with:

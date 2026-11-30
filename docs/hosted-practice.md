@@ -108,8 +108,8 @@ Publishing a prerelease also triggers deployment, including when you publish a s
 The release workflow starts **Deploy ACIS** on `prod` and passes the tagged commit.
 If the dispatched commit differs from the tag, the deploy run fails before checking out code or authenticating to Google Cloud.
 To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
-Pull requests to `prod` and production deployments run `npm run test:e2e -- e2e/interview.spec.ts` with Chromium and Docker Compose on the GitHub runner.
-Both interview tests must pass before the deployment job can authenticate to Google Cloud.
+Pull requests to `prod` and production deployments run `npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts` with Chromium and Docker Compose on the GitHub runner.
+The interview and hosted workspace tests must pass before the deployment job can authenticate to Google Cloud.
 If an interview test fails, open the `interview-test-results` artifact for its Playwright trace and screenshots.
 The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.
 The VM rebuilds the checkout and restarts ACIS, then checks it through Caddy and attempts to restore the prior commit if deployment fails.
@@ -134,8 +134,18 @@ On Linux, fresh workspaces and disposable grading copies grant the controller an
 The grader stores pytest's cache in the container's `/tmp` so the controller can remove the grading copy after each run.
 After resolving a grading error on an expired or submitted attempt, choose **Retry setup** on its dashboard to grade the saved submission.
 
-The default cap is two unfinished attempts, including setup, grading and cleanup retries.
-Use **Stop** to release an unused prepared attempt.
+Each signed-in learner can prepare a workspace only after their previous attempts have finished.
+The studio accepts two unfinished attempts by default.
+Setup, grading and failed cleanup continue to occupy both the learner's slot and a studio slot until cleanup succeeds.
+If a learner tries to prepare another workspace, the controller returns HTTP 409 and directs them to **Recent attempts**.
+If other learners occupy all studio slots, the controller returns HTTP 503.
+
+Learners have 15 minutes from first readiness to select **Begin** or they can choose **Stop** to release the workspace sooner.
+Setup that stalls or fails before reaching readiness also expires 15 minutes after creation.
+Reopening the page or restarting the controller preserves the cutoff.
+For ready workspaces saved before this cutoff was recorded, the controller counts from creation.
+At the cutoff the controller stops the attempt without grading, retains its history, and removes its containers and volumes.
+If automatic cleanup fails, the controller retries after one minute.
 Submission and active interview expiry also release their containers and database volumes after saving results.
 Each workbench or grader is capped at 1 GiB of RAM, and each application or database at 512 MiB.
 Each container gets one CPU, 256 processes and two rotating 5 MiB logs.
@@ -149,7 +159,7 @@ Configure its controller limits, run a live smoke test, and find its token usage
    In a third signed-out profile, open an attempt URL and confirm the studio requests sign-in.
    Try an uninvited Google account and confirm access is denied.
 2. Start and begin a Django publishing attempt in each invited profile.
-   Check that each library lists only its own attempt and that a third concurrent start reports capacity.
+   Check that each library lists only its own attempt and that preparing another exercise in either profile directs the learner back to **Recent attempts**.
    Paste the other learner's attempt URL into each profile and confirm it cannot open.
 3. Edit and save a file, use the terminal to check `git status`, then choose **Run**.
    In **Blog 8000**, log in to the sample blog and open **API 8080**.

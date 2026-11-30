@@ -52,6 +52,7 @@ export function gradeLabel(grade: Grade | null) {
   return grade.cases.filter((test) => test.passed).length + '/' + grade.cases.length;
 }
 export interface Attempt extends PastAttempt {
+  beginBy?: number;
   description: string;
   runtime: string;
   durationMinutes: number;
