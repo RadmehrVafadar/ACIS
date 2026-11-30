@@ -16,7 +16,10 @@ Learners open the studio URL and choose **Sign in with Google**.
 3. Point `studio.example.com` and `*.work.example.com` at the VM's reserved address.
    Replace these names throughout with two sibling names under a registrable domain you control.
    Provision and renew a certificate covering the studio and the workspace wildcard, for example using a DNS challenge.
-   Allow public HTTPS to the reverse proxy and restrict administrative access to IAP.
+   Allow public HTTPS to the reverse proxy.
+   For SSH, allow TCP 22 from the IAP range `35.235.240.0/20` to the studio VM's service account.
+   With your administrator identity, run `gcloud compute ssh VM --project=PROJECT --zone=ZONE --tunnel-through-iap --command=hostname` and verify the studio hostname.
+   Once that login succeeds, disable the default public SSH and RDP rules on the dedicated network and repeat the command in a fresh session. [IAP TCP forwarding](https://docs.cloud.google.com/iap/docs/using-tcp-forwarding)
 4. Add Firebase to the GCP project, register a web app and record its project ID and public web API key.
    In **Authentication > Sign-in method**, enable Google and set the support email.
    In **Authentication > Settings > Authorized domains**, add the studio hostname.
