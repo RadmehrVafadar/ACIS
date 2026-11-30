@@ -110,6 +110,9 @@ If the dispatched commit differs from the tag, the deploy run fails before check
 To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
 The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.
 The VM rebuilds the checkout and restarts ACIS, then checks it through Caddy and attempts to restore the prior commit if deployment fails.
+`npm run build` publishes the new `index.html` after its assets are in place and keeps earlier content-hashed files in `dist/assets`.
+This lets a library tab opened before a release load its matching workbench when the learner selects **Begin** or **Resume**.
+Each distinct asset stays on disk so tabs can span multiple releases.
 Deploy between practice sessions because restarting ACIS disconnects learners.
 
 ## Access and capacity

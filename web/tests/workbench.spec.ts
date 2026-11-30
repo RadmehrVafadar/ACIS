@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Locator, Page, TestInfo } from '@playwright/test';
@@ -14,7 +14,7 @@ const pack = {
 };
 const nodePack = { ...pack, id: 'blog-node', title: 'Express publishing', runtime: 'node' };
 
-async function routeWorkbench(context: BrowserContext, problems: Catalog['problems'] = [pack]) {
+async function routeWorkbench(context: BrowserContext, problems: Catalog['problems'] = [pack], dist = 'dist') {
   const attempt: Attempt = {
     id: 'test-attempt',
     problemId: pack.id,
@@ -134,17 +134,8 @@ async function routeWorkbench(context: BrowserContext, problems: Catalog['proble
       : path === '/'
         ? 'index.html'
         : basename(path);
-    const extension = name.split('.').at(-1);
-    const types: Record<string, string> = {
-      html: 'text/html',
-      js: 'text/javascript',
-      css: 'text/css',
-      png: 'image/png',
-    };
-    return route.fulfill({
-      body: await readFile(join(process.cwd(), 'dist', name)),
-      contentType: types[extension || ''],
-    });
+    const file = join(dist, name);
+    return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 });
   });
   return { attempt, catalog, reads: () => reads, lastChat: () => lastChat };
 }
@@ -163,6 +154,43 @@ async function dragBy(page: Page, handle: Locator, distance: number) {
   await page.mouse.move(x + distance, y, { steps: 12 });
   await page.mouse.up();
 }
+
+test('a library tab left open across a release can enter the workbench without reloading', async ({ page, context }, info) => {
+  const { build } = await import('vite');
+  const dist = info.outputPath('dist');
+  await build({
+    logLevel: 'error', build: { outDir: dist },
+    plugins: [{
+      name: 'mark-previous-workbench',
+      transform(code, id) {
+        if (id.endsWith('/Workbench.tsx')) return code + '\ndocument.documentElement.dataset.workbenchRelease = "previous";';
+      },
+    }],
+  });
+  await routeWorkbench(context, [pack], dist);
+  const documents: string[] = [];
+  page.on('request', request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+  });
+  await page.goto(origin);
+  await expect(page.getByRole('heading', { name: 'Practice library' })).toBeVisible();
+  const entry = await page.locator('script[type="module"]').getAttribute('src');
+
+  await build({ logLevel: 'error', build: { outDir: dist } });
+  const fresh = await context.newPage();
+  await fresh.goto(origin);
+  await expect(fresh.getByRole('heading', { name: 'Practice library' })).toBeVisible();
+  await expect(fresh.locator('script[type="module"]')).not.toHaveAttribute('src', entry!);
+
+  await page.getByRole('complementary', { name: 'Recent attempts' }).getByRole('button', { name: /Post Creation Django/ }).click();
+  const chunk = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/assets/Workbench-'));
+  await page.getByRole('button', { name: 'Begin', exact: true }).click();
+  expect((await chunk).status()).toBe(200);
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+  await expect(page.getByTitle('Code editor', { exact: true })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-workbench-release', 'previous');
+  expect(documents).toEqual([origin + '/']);
+});
 
 test('API selection during Run survives startup on a resumed attempt', async ({ page, context }) => {
   const { attempt } = await routeWorkbench(context);
