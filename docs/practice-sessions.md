@@ -63,6 +63,7 @@ Run, Run Tests, and Startup output select their tab in whichever pane holds it.
 You can select **API 8080** during startup, and the selected port opens as soon as the application is ready.
 If a hosted preview fails to open, choose **Reload preview** to retry from the studio.
 The preview offers navigation, reload, device presets, and custom dimensions.
+In the 375px **Mobile** preset, the blog keeps **My Posts**, **Write**, and **Logout** together in the top bar.
 
 **Run Tests** saves the editor and grades a snapshot with the pack's declared test command.
 The results show assertion details and the terminal output.

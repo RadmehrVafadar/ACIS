@@ -179,6 +179,7 @@ test('a Django learner reproduces the failure, repairs actual files in the IDE, 
   await device.selectOption('Mobile')
   await expect(myPosts).toBeVisible()
   await expect.poll(() => blog.locator('html').evaluate(html => [window.innerWidth, html.scrollWidth <= html.clientWidth])).toEqual([375, true])
+  await expect(blog.getByRole('button', { name: 'Logout', exact: true })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: info.outputPath('preview-navigation-mobile.png') })
   await device.selectOption('Fit')
   await blog.getByRole('link', { name: 'Write', exact: true }).click()
