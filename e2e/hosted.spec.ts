@@ -44,7 +44,7 @@ test('an unused hosted workspace releases its Docker resources and the learner c
     await expect(page.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 240000 })
     const url = page.url()
     const id = new URL(url).searchParams.get('attempt')
-    const project = hosted.attempts.get(id, 'alice').runtime.project
+    const project = (await hosted.attempts.get(id, 'alice')).runtime.project
     const filter = 'label=com.docker.compose.project=' + project
     const resources = (command: string[]) => execFileSync('docker', [...command, '--filter', filter], { encoding: 'utf8' }).trim()
     expect(resources(['ps', '-aq'])).not.toBe('')
@@ -72,7 +72,7 @@ test('an unused hosted workspace releases its Docker resources and the learner c
 
 test('two invited learners open private HTTPS workbenches and reopen their own review', async ({ page, browser }) => {
   const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)
-  const hosted: { origin: string; invites: string; close(): Promise<void> } = await startHostedFixture()
+  const hosted: { origin: string; invites: string; restart(): Promise<void>; close(): Promise<void> } = await startHostedFixture()
   const second = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
   try {
     const bob = await second.newPage()
@@ -142,6 +142,12 @@ test('two invited learners open private HTTPS workbenches and reopen their own r
     await page.getByRole('button', { name: 'Sign out' }).click()
     await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
     expect(await page.evaluate(async () => (await fetch('/api/catalog')).status)).toBe(401)
+
+    await hosted.restart()
+    await login(page, hosted.origin, 'alice')
+    await page.goto(hosted.origin + '/?attempt=' + aliceId)
+    await expect(page.getByRole('heading', { name: 'Interview complete' })).toBeVisible()
+    await expect(page.locator('details.test-case.failed')).toHaveCount(2)
   } finally {
     await second.close()
     await hosted.close()

@@ -97,6 +97,12 @@ export function published(pack) {
   }
 }
 
+export function loadPublishedPack(id) {
+  const pack = loadPack(id)
+  if (!published(pack)) throw fault('Validate this problem before launching it.', 409)
+  return pack
+}
+
 export function catalog() {
   if (!fs.existsSync(packRoot)) return []
   return fs
