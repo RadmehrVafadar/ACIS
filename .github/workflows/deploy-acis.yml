@@ -1,6 +1,8 @@
 name: Deploy ACIS
 
 on:
+  pull_request:
+    branches: [prod]
   workflow_dispatch:
     inputs:
       release_sha:
@@ -9,25 +11,19 @@ on:
         required: false
 
 concurrency:
-  group: acis-production
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'acis-production' }}
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: github.ref == 'refs/heads/prod'
+  verify:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/prod'
     runs-on: ubuntu-latest
-    environment: production
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write
-    env:
-      PROJECT: ${{ vars.ACIS_GCP_PROJECT }}
-      ZONE: ${{ vars.ACIS_GCP_ZONE }}
-      VM: ${{ vars.ACIS_GCP_VM }}
-      STUDIO: ${{ vars.ACIS_STUDIO_URL }}
     steps:
       - name: Check the release commit
+        if: github.event_name == 'workflow_dispatch'
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
         run: |
@@ -45,6 +41,40 @@ jobs:
       - run: npm ci
       - run: npm run lint && npm run lint:docs && npm run typecheck && npm test && npm run build
       - run: python3 -m unittest discover -s test -p 'test_idle_stop.py'
+      - name: Install Chromium and filesystem ACL tools
+        run: |
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y acl
+      - name: Run Docker-backed interview tests
+        id: interview
+        run: |
+          npm run doctor
+          npm run test:e2e -- e2e/interview.spec.ts
+      - uses: actions/upload-artifact@v7
+        if: failure() && steps.interview.outcome == 'failure'
+        with:
+          name: interview-test-results
+          path: test-results/
+          retention-days: 7
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROJECT: ${{ vars.ACIS_GCP_PROJECT }}
+      ZONE: ${{ vars.ACIS_GCP_ZONE }}
+      VM: ${{ vars.ACIS_GCP_VM }}
+      STUDIO: ${{ vars.ACIS_STUDIO_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.ACIS_WIF_PROVIDER }}

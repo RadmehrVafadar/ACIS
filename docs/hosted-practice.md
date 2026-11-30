@@ -108,6 +108,9 @@ Publishing a prerelease also triggers deployment, including when you publish a s
 The release workflow starts **Deploy ACIS** on `prod` and passes the tagged commit.
 If the dispatched commit differs from the tag, the deploy run fails before checking out code or authenticating to Google Cloud.
 To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
+Pull requests to `prod` and production deployments run `npm run test:e2e -- e2e/interview.spec.ts` with Chromium and Docker Compose on the GitHub runner.
+Both interview tests must pass before the deployment job can authenticate to Google Cloud.
+If an interview test fails, open the `interview-test-results` artifact for its Playwright trace and screenshots.
 The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.
 The VM rebuilds the checkout and restarts ACIS, then checks it through Caddy and attempts to restore the prior commit if deployment fails.
 `npm run build` publishes the new `index.html` after its assets are in place and keeps earlier content-hashed files in `dist/assets`.
