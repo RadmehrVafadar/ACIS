@@ -73,7 +73,7 @@ jobs:
           ACIS_TEST_DATABASE_URL: postgresql://postgres:acis-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/acis_test
         run: |
           npm run doctor
-          npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts
+          npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts e2e/studio-wake.spec.ts
       - uses: actions/upload-artifact@v7
         if: failure() && steps.interview.outcome == 'failure'
         with:
@@ -114,5 +114,15 @@ jobs:
           fi
           gcloud compute ssh "$VM" --project="$PROJECT" --zone="$ZONE" --tunnel-through-iap \
             --quiet --command="sudo -n /usr/local/sbin/acis-deploy $GITHUB_SHA"
+      - name: Release the configured studio wake service
+        if: vars.ACIS_WAKE_IMAGE != ''
+        env:
+          IMAGE: ${{ vars.ACIS_WAKE_IMAGE }}
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${IMAGE%%/*}" --quiet
+          docker build -f deploy/wake.Dockerfile -t "$IMAGE:$GITHUB_SHA" .
+          docker push "$IMAGE:$GITHUB_SHA"
+          gcloud run services update acis-wake --project="$PROJECT" --region="${ZONE%-*}" --image="$IMAGE:$GITHUB_SHA" --quiet
       - name: Verify public HTTPS
         run: curl --fail --silent --show-error --max-time 10 "${STUDIO%/}/api/health"

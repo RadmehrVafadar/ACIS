@@ -1,0 +1,7 @@
+import { firebaseSessions } from '../server/hosted.mjs'
+import { studioMachine } from '../server/studio-machine.mjs'
+import { wakeApplication, wakeConfig } from '../server/wake.mjs'
+
+const config = wakeConfig()
+const sessions = await firebaseSessions(config)
+wakeApplication({ config, sessions, start: studioMachine(config) }).listen(Number(process.env.PORT || 8080), '0.0.0.0')

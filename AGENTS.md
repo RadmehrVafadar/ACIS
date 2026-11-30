@@ -46,6 +46,7 @@ test/, e2e/         Controller and browser regression coverage
 ## Docs
 
 - Before changing hosted access, workspace isolation or VM setup, read [hosted practice](docs/hosted-practice.md).
+- Before changing how invited visits start the studio VM, read [studio wake-up](docs/studio-wake.md).
 - Before changing attempt persistence, reservations or VM recovery, read [hosted attempt storage](docs/attempt-storage.md).
 - Before changing the learner experience, read the [product brief](PRODUCT.md) and [studio design](DESIGN.md).
 - Before changing lifecycle or student-facing controls, read [practice sessions](docs/practice-sessions.md).

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fault } from './files.mjs'
+import { googleRequest } from './google-cloud.mjs'
 
 const domain = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/
 const lifetime = 8 * 60 * 60 * 1000
@@ -24,33 +25,41 @@ export function cookieValue(header, name) {
   return header?.split(';').map(part => part.trim()).find(part => part.startsWith(name + '='))?.slice(name.length + 1)
 }
 
-export function hostedConfig(env = process.env) {
+export function identityConfig(env) {
   const app = new URL(env.ACIS_APP_ORIGIN || 'about:blank')
   if (app.protocol !== 'https:' || !domain.test(app.hostname) || app.origin !== env.ACIS_APP_ORIGIN)
     throw new Error('Set ACIS_APP_ORIGIN to the canonical HTTPS studio origin.')
-  const workspaceDomain = env.ACIS_WORKSPACE_DOMAIN || ''
-  const parent = name => name.slice(name.indexOf('.') + 1)
-  if (!domain.test(workspaceDomain) || workspaceDomain === app.hostname ||
-      parent(workspaceDomain) !== parent(app.hostname) || !parent(workspaceDomain).includes('.'))
-    throw new Error('ACIS_WORKSPACE_DOMAIN and the studio must be distinct sibling DNS names on your site.')
-  for (const key of ['ACIS_DATA_DIR', 'ACIS_ALLOWED_EMAILS_FILE'])
-    if (!path.isAbsolute(env[key] || '')) throw new Error('Set ' + key + ' to an absolute persistent path.')
+  const inviteSecret = env.ACIS_INVITES_SECRET
+  if (inviteSecret && !/^projects\/[a-z0-9-]+\/secrets\/[a-zA-Z0-9_-]+$/.test(inviteSecret))
+    throw new Error('Set ACIS_INVITES_SECRET to projects/PROJECT/secrets/NAME.')
+  if (!inviteSecret && !path.isAbsolute(env.ACIS_ALLOWED_EMAILS_FILE || ''))
+    throw new Error('Set ACIS_ALLOWED_EMAILS_FILE to an absolute path or configure ACIS_INVITES_SECRET.')
   const projectId = env.ACIS_FIREBASE_PROJECT_ID
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) || !env.ACIS_FIREBASE_API_KEY)
     throw new Error('Set the Firebase project ID and public web API key.')
   if (env.FIREBASE_AUTH_EMULATOR_HOST)
     throw new Error('Hosted authentication requires the production Firebase verifier.')
-  const maxWorkbenches = Number(env.ACIS_MAX_WORKBENCHES ?? 2)
-  if (!Number.isSafeInteger(maxWorkbenches) || maxWorkbenches < 1)
-    throw new Error('ACIS_MAX_WORKBENCHES must be a positive integer.')
-  return { app, workspaceDomain, invites: env.ACIS_ALLOWED_EMAILS_FILE, maxWorkbenches,
-    dataDir: env.ACIS_DATA_DIR, databaseUrl: env.ACIS_DATABASE_URL, workerId: env.ACIS_WORKER_ID,
+  return { app, invites: env.ACIS_ALLOWED_EMAILS_FILE, inviteSecret,
     firebase: { projectId, apiKey: env.ACIS_FIREBASE_API_KEY, authDomain: projectId + '.firebaseapp.com' } }
 }
 
-export async function firebaseSessions() {
-  const config = hostedConfig()
-  await fs.access(config.invites)
+export function hostedConfig(env = process.env) {
+  const identity = identityConfig(env)
+  const workspaceDomain = env.ACIS_WORKSPACE_DOMAIN || ''
+  const parent = name => name.slice(name.indexOf('.') + 1)
+  if (!domain.test(workspaceDomain) || workspaceDomain === identity.app.hostname ||
+      parent(workspaceDomain) !== parent(identity.app.hostname) || !parent(workspaceDomain).includes('.'))
+    throw new Error('ACIS_WORKSPACE_DOMAIN and the studio must be distinct sibling DNS names on your site.')
+  if (!path.isAbsolute(env.ACIS_DATA_DIR || '')) throw new Error('Set ACIS_DATA_DIR to an absolute persistent path.')
+  const maxWorkbenches = Number(env.ACIS_MAX_WORKBENCHES ?? 2)
+  if (!Number.isSafeInteger(maxWorkbenches) || maxWorkbenches < 1)
+    throw new Error('ACIS_MAX_WORKBENCHES must be a positive integer.')
+  return { ...identity, workspaceDomain, maxWorkbenches,
+    dataDir: env.ACIS_DATA_DIR, databaseUrl: env.ACIS_DATABASE_URL, workerId: env.ACIS_WORKER_ID }
+}
+
+export async function firebaseSessions(config = hostedConfig()) {
+  if (!config.inviteSecret) await fs.access(config.invites)
   const { initializeApp, applicationDefault } = await import('firebase-admin/app')
   const { getAuth } = await import('firebase-admin/auth')
   const app = initializeApp({ projectId: config.firebase.projectId, credential: applicationDefault() })
@@ -64,24 +73,42 @@ export class HostedSessions {
     this.sessions = new Map()
   }
 
-  async approved(claims) {
+  async invitations(fresh) {
+    if (!this.config.inviteSecret) return fs.readFile(this.config.invites, 'utf8')
+    // Share reads across editor requests. Every login and wake reads the current secret version.
+    if (!fresh && this.inviteCache?.until > Date.now()) return this.inviteCache.value
+    const url = 'https://secretmanager.googleapis.com/v1/' + this.config.inviteSecret + '/versions/latest:access'
+    const value = googleRequest(url, { signal: AbortSignal.timeout(5000) }).then(async response => {
+      if (!response.ok) throw new Error('Invite secret unavailable')
+      const { payload } = await response.json()
+      return Buffer.from(payload.data, 'base64').toString('utf8')
+    })
+    this.inviteCache = { value, until: Date.now() + 5000 }
+    return value
+  }
+
+  async approved(claims, fresh = false) {
     if (typeof claims.uid !== 'string' || !claims.uid || claims.email_verified !== true || typeof claims.email !== 'string' ||
         claims.firebase?.sign_in_provider !== 'google.com') throw fault('Use a verified Google account.', 403)
     const email = claims.email.trim().toLowerCase()
-    const invites = await fs.readFile(this.config.invites, 'utf8')
+    const invites = await this.invitations(fresh)
       .catch(() => { throw fault('The invite list is unavailable. Try again later.', 503) })
     if (!email || !invites.split(/\r?\n/).some(line => line.trim().toLowerCase() === email))
       throw fault('This Google account is not on the studio invite list.', 403)
     return { uid: claims.uid, email }
   }
 
-  async open(idToken) {
+  async verifyLogin(idToken) {
     if (typeof idToken !== 'string' || !idToken || idToken.length > 16000) throw fault('Sign in with Google.', 401)
     const claims = await this.auth.verifyIdToken(idToken, true)
       .catch(err => { throw firebaseError(err) })
     const age = Date.now() / 1000 - claims.auth_time
     if (!Number.isFinite(age) || age < -60 || age > 300) throw fault('Sign in with Google again.', 401)
-    const user = await this.approved(claims)
+    return { claims, user: await this.approved(claims, true) }
+  }
+
+  async open(idToken) {
+    const { claims, user } = await this.verifyLogin(idToken)
     const firebaseCookie = await this.auth.createSessionCookie(idToken, { expiresIn: lifetime })
       .catch(err => { throw firebaseError(err) })
     const id = token()

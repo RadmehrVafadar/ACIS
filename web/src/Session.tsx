@@ -3,65 +3,51 @@ import { Button } from '@/components/ui/button';
 import App from './App';
 import { api, errorMessage } from './model';
 import { Mark, Spinner } from './ui';
+import { openStudioSession } from './studio-sign-in';
 
 type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string };
 type SessionInfo =
   | { hosted: false }
-  | { hosted: true; firebase: FirebaseConfig; user: { email: string } | null };
+  | { hosted: true; firebase: FirebaseConfig; user: { email: string } | null; offline?: boolean };
 
-async function prepareGoogleSignIn(config: FirebaseConfig) {
-  const [{ initializeApp }, sdk] = await Promise.all([import('@firebase/app'), import('@firebase/auth')]);
-  const auth = sdk.initializeAuth(initializeApp(config), {
-    persistence: sdk.inMemoryPersistence,
-    popupRedirectResolver: sdk.browserPopupRedirectResolver,
-  });
-  const provider = new sdk.GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  return async () => {
-    try {
-      const { user } = await sdk.signInWithPopup(auth, provider);
-      await api('session', 'POST', { idToken: await user.getIdToken() });
-    } finally {
-      await sdk.signOut(auth);
-    }
-  };
-}
-
-function SignIn({ config, onComplete }: { config: FirebaseConfig; onComplete: () => void }) {
-  const [login, setLogin] = useState<(() => Promise<void>) | null>(null);
+function SignIn({ config, offline, onComplete }: { config: FirebaseConfig; offline: boolean; onComplete: (woke: boolean) => void }) {
+  const [getToken, setGetToken] = useState<(() => Promise<string>) | null>(null);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let current = true;
     // Prepare the SDK before the click so the popup opens during the browser's user gesture.
-    prepareGoogleSignIn(config)
-      .then((start) => { if (current) setLogin(() => start); })
+    import('./google-identity').then(module => module.default(config))
+      .then((login) => { if (current) setGetToken(() => login); })
       .catch((reason) => { if (current) setError(errorMessage(reason)); });
     return () => { current = false; };
   }, [config, retry]);
   async function submit() {
     setError('');
-    if (!login) {
+    if (!getToken) {
       setRetry((n) => n + 1);
       return;
     }
     setBusy(true);
     try {
-      await login();
-      onComplete();
+      onComplete(await openStudioSession(await getToken(), offline, () => setStarting(true)));
     } catch (reason) {
       setError(errorMessage(reason));
     } finally {
       setBusy(false);
+      setStarting(false);
     }
   }
+  if (starting) return <p role="status"><Spinner /> Starting the studio…</p>;
   return (
     <>
+      <p>Sign in with your invited Google account to open the practice library.</p>
       {error && <p className="coach-error" role="alert">{error}</p>}
-      <Button className="primary" disabled={busy || (!login && !error)} onClick={() => void submit()}>
-        {(busy || (!login && !error)) && <Spinner />}
-        {busy ? 'Signing in…' : error && !login ? 'Retry Google sign-in' : 'Sign in with Google'}
+      <Button className="primary" disabled={busy || (!getToken && !error)} onClick={() => void submit()}>
+        {(busy || (!getToken && !error)) && <Spinner />}
+        {busy ? 'Signing in…' : error && !getToken ? 'Retry Google sign-in' : 'Sign in with Google'}
       </Button>
     </>
   );
@@ -109,9 +95,10 @@ export default function Session() {
       accountChanges.current = null;
     };
   }, []);
-  function signedIn() {
+  function signedIn(woke: boolean) {
     accountChanges.current?.postMessage('changed');
-    refresh();
+    if (woke) window.location.reload();
+    else refresh();
   }
 
   if (session?.hosted === false) return <App />;
@@ -123,10 +110,9 @@ export default function Session() {
       <main className="gate">
         <Mark />
         <h1>AI Coding Interview Studio</h1>
-        {session && <p>Sign in with your invited Google account to open the practice library.</p>}
         {message && <p role="alert" className="coach-error">{message}</p>}
         {session?.hosted ? (
-          <SignIn config={session.firebase} onComplete={signedIn} />
+          <SignIn config={session.firebase} offline={session.offline === true} onComplete={signedIn} />
         ) : message ? (
           <Button className="primary" onClick={() => refresh(request.method)}>
             {signingOut ? 'Retry sign-out' : 'Retry connection'}
