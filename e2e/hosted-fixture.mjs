@@ -9,7 +9,7 @@ import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
 import { controllerServer } from '../server/http.mjs'
 import * as runtime from '../server/runtime.mjs'
 
-export async function startHostedFixture() {
+export async function startHostedFixture(now = Date.now) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-hosted-browser-'))
   const invites = path.join(dir, 'invites')
   fs.writeFileSync(invites, 'alice@example.test\nbob@example.test\n')
@@ -35,7 +35,7 @@ export async function startHostedFixture() {
       verifyIdToken: async uid => claims(uid), createSessionCookie: async uid => uid,
       verifySessionCookie: async uid => claims(uid),
     })
-    const attempts = new Attempts(runtime, { hosted: true, maxWorkbenches: 2, dir: path.join(dir, 'attempts') })
+    const attempts = new Attempts(runtime, { now, hosted: true, maxWorkbenches: 2, dir: path.join(dir, 'attempts') })
     const controller = controllerServer(attempts, sessions)
     const connections = new Set()
     // The TLS edge passes raw HTTP and WebSocket traffic to the production controller.
@@ -45,7 +45,7 @@ export async function startHostedFixture() {
       controller.emit('connection', socket)
     })
     const timer = setInterval(() => attempts.tick(), 500)
-    return { origin, invites, close: async () => {
+    return { origin, invites, attempts, close: async () => {
       clearInterval(timer)
       controller.emit('shutdown-workspaces')
       for (const socket of connections) socket.destroy()

@@ -66,8 +66,10 @@ test('hosted attempts keep their verified owner and per-user exercise history ac
   const store = new Attempts(runtime, hostedOptions)
   const alice = store.create({ ownerUid: 'bob' }, 'alice')
   const bob = store.create({}, 'bob')
-  const again = store.create({}, 'alice')
   await Promise.all(store.tasks.values())
+  await store.finish(alice, 'stopped')
+  const again = store.create({}, 'alice')
+  await store.tasks.get(again.id)
 
   const restored = new Attempts(runtime, hostedOptions)
   assert.equal(restored.get(alice.id, 'alice').ownerUid, 'alice')
@@ -97,16 +99,19 @@ test('hosted capacity is reserved through provisioning, interrupted cleanup and 
   const store = new Attempts(runtime, hostedOptions)
   const first = store.create({}, 'alice')
   try {
+    assert.throws(() => store.create({ problemId: 'blog-node' }, 'alice'), { status: 409 })
     assert.throws(() => store.create({}, 'bob'), { status: 503 })
   } finally {
     await Promise.all(store.tasks.values())
   }
   const stopping = store.finish(first, 'stopped')
+  assert.throws(() => store.create({}, 'alice'), { status: 409 })
   assert.throws(() => store.create({}, 'bob'), { status: 503 })
   await stopping
   assert.equal(first.status, 'error')
 
   const restored = new Attempts(runtime, hostedOptions)
+  assert.throws(() => restored.create({}, 'alice'), { status: 409 })
   assert.throws(() => restored.create({}, 'bob'), { status: 503 })
   cleanupFails = false
   restored.retry(restored.get(first.id, 'alice'))
@@ -114,6 +119,120 @@ test('hosted capacity is reserved through provisioning, interrupted cleanup and 
   const next = restored.create({}, 'bob')
   await restored.tasks.get(next.id)
   assert.equal(next.status, 'ready')
+})
+
+test('a ready hosted workspace gets 15 minutes to begin, including across a reconnect', async (t) => {
+  const { a: local, store: localStore, runtime, options, advance } = await fixture(t)
+  const hostedOptions = { ...options, hosted: true }
+  const store = new Attempts(runtime, hostedOptions)
+  const a = store.create({}, 'alice')
+  advance(2 * 60_000)
+  await store.tasks.get(a.id)
+  const beginBy = options.now() + 15 * 60_000
+  assert.equal(store.view(a).beginBy, beginBy)
+  assert.equal(a.deadline, null)
+  advance(15 * 60_000 - 1)
+  const restored = new Attempts(runtime, hostedOptions)
+  const saved = restored.get(a.id, 'alice')
+  await restored.prepare(saved)
+  restored.tick()
+  assert.equal(restored.view(saved).beginBy, beginBy)
+  restored.begin(saved)
+  advance(1)
+  restored.tick()
+  assert.equal(saved.status, 'active')
+  assert.equal(saved.deadline, beginBy - 1 + saved.durationMinutes * 60_000)
+  assert.throws(() => restored.create({}, 'alice'), { status: 409 })
+  const grading = restored.finish(saved, 'submitted')
+  assert.throws(() => restored.create({}, 'alice'), { status: 409 })
+  await grading
+  const next = restored.create({}, 'alice')
+  await restored.tasks.get(next.id)
+  assert.equal(next.status, 'ready')
+  localStore.tick()
+  assert.equal(local.status, 'ready')
+})
+
+test('an overdue ready workspace from an older controller closes ungraded at the exact boundary', async (t) => {
+  let disposals = 0
+  const { runtime, options, advance } = await fixture(t, {
+    dispose: async () => { disposals++ },
+    grade: async () => assert.fail('An unstarted attempt must never be graded'),
+  })
+  const hostedOptions = { ...options, hosted: true }
+  const store = new Attempts(runtime, hostedOptions)
+  const a = store.create({}, 'alice')
+  await store.tasks.get(a.id)
+  delete a.beginBy
+  store.persist(a)
+  advance(15 * 60_000)
+
+  const restored = new Attempts(runtime, hostedOptions)
+  const saved = restored.get(a.id, 'alice')
+  assert.throws(() => restored.begin(saved), { status: 409 })
+  restored.tick()
+  restored.tick()
+  await restored.finalizers.get(a.id)
+  assert.equal(disposals, 1)
+  assert.equal(saved.status, 'stopped')
+  assert.equal(saved.completionReason, 'unstarted')
+  assert.equal(saved.elapsedSeconds, 0)
+  assert.equal(saved.deadline, null)
+  assert.equal(saved.grade, null)
+  assert.equal(saved.review.debrief, undefined)
+})
+
+test('stalled hosted setup is aborted and a failed automatic cleanup retries after restart', async (t) => {
+  let disposals = 0
+  const { runtime, options, advance } = await fixture(t)
+  const hostedOptions = { ...options, hosted: true, maxWorkbenches: 1 }
+  const started = Promise.withResolvers()
+  runtime.prepare = async (_attempt, _pack, { signal }) => {
+    started.resolve()
+    await once(signal, 'abort')
+    signal.throwIfAborted()
+  }
+  runtime.dispose = async () => { if (++disposals === 1) throw new Error('Docker offline') }
+  const store = new Attempts(runtime, hostedOptions)
+  const a = store.create({}, 'alice')
+  await started.promise
+  advance(15 * 60_000)
+  store.tick()
+  await store.finalizers.get(a.id)
+  assert.equal(a.status, 'error')
+  assert.equal(a.completionReason, 'unstarted')
+  assert.equal(disposals, 1)
+
+  const restored = new Attempts(runtime, hostedOptions)
+  const saved = restored.get(a.id, 'alice')
+  assert.throws(() => restored.create({}, 'alice'), { status: 409 })
+  assert.throws(() => restored.create({}, 'bob'), { status: 503 })
+  restored.tick()
+  assert.equal(restored.finalizers.size, 0)
+  advance(60_000)
+  restored.tick()
+  await restored.finalizers.get(a.id)
+  assert.equal(disposals, 2)
+  assert.equal(saved.status, 'stopped')
+  assert.equal(saved.deadline, null)
+})
+
+test('failed setup releases a partially provisioned workspace even if its source is unavailable', async (t) => {
+  let disposals = 0
+  const { runtime, options, advance } = await fixture(t)
+  runtime.prepare = async () => { throw new Error('Setup interrupted') }
+  runtime.dispose = async () => { disposals++ }
+  const store = new Attempts(runtime, { ...options, hosted: true })
+  const a = store.create({}, 'alice')
+  await store.tasks.get(a.id)
+  assert.equal(a.status, 'error')
+  fs.renameSync(a.workspace, a.workspace + '-unavailable')
+  advance(15 * 60_000)
+  store.tick()
+  await store.finalizers.get(a.id)
+  assert.equal(disposals, 1)
+  assert.equal(a.status, 'stopped')
+  assert.equal(a.review.diff, '')
 })
 
 test('a workspace that fails to freeze does not delay another hosted deadline', async (t) => {
