@@ -8,13 +8,21 @@
     "test": "mocha --timeout 10000 --reporter mocha-multi-reporters --reporter-options configFile=reporter.json test/app.spec.js"
   },
   "dependencies": {
-    "express": "4.21.2",
-    "mongoose": "8.19.2"
+    "express": "4.22.3",
+    "mongoose": "8.24.11"
   },
   "devDependencies": {
-    "mocha": "11.7.5",
+    "mocha": "11.8.0",
     "mocha-junit-reporter": "2.2.1",
-    "mocha-multi-reporters": "1.5.1",
-    "supertest": "7.1.4"
+    "mocha-multi-reporters": "1.5.2",
+    "supertest": "7.3.2"
+  },
+  "overrides": {
+    "mocha@11.8.0": {
+      "diff": "^8.0.3",
+      "glob": "^14.0.2",
+      "minimatch": "^11.0.1",
+      "serialize-javascript": "^7.1.3"
+    }
   }
 }

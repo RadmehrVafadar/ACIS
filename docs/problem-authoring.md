@@ -74,6 +74,8 @@ Use a dedicated test database.
 The test command must run real assertions, exit with their outcome, and write JUnit XML to `ACIS_REPORT`.
 Point the test command at the protected assessment cases so learners can add their own tests without changing the score.
 The supplied Python and Node test scripts demonstrate the report contract.
+The Node publishing pack uses Mocha 11 because its JUnit reporter uses the Mocha 11 reporter API.
+Its npm overrides select patched versions of Mocha's dependencies while preserving the console output and XML test names learners see.
 
 ## Validate and practice
 
