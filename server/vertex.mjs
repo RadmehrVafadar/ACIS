@@ -22,7 +22,7 @@ export function createVertexCoach(env = process.env) {
   const url = `https://${host}/v1/projects/${project}/locations/${location}/publishers/google/models/${model}:generateContent`
   let requests = []
 
-  async function generate(input, instruction, signal) {
+  async function generate(input, instruction, signal, reserveRequest) {
     signal.throwIfAborted()
     const now = Date.now()
     requests = requests.filter(time => time > now - 60000)
@@ -30,6 +30,7 @@ export function createVertexCoach(env = process.env) {
       const seconds = Math.ceil((requests[0] + 60000 - now) / 1000)
       throw fault(`The studio reached its Gemini request limit. Try again in ${seconds}s.`, 429)
     }
+    reserveRequest?.()
     requests.push(now)
 
     const { applicationDefault } = await import('firebase-admin/app')

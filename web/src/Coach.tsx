@@ -38,7 +38,6 @@ export function Settings({
   onClose: () => void;
 }) {
   const provider = providers.find((p) => p.id === settings.provider);
-  const studioModel = provider?.connection === 'vertex';
   return (
     <Dialog title="Assistant settings" onClose={onClose}>
       <div className="dialog-body">
@@ -49,7 +48,7 @@ export function Settings({
             id="assistant-provider"
             value={settings.provider}
             onChange={(e) =>
-              onChange({ ...settings, provider: e.target.value as CoachSettings['provider'] })
+              onChange({ provider: e.target.value as CoachSettings['provider'] })
             }
           >
             {providers.map((p) => (
@@ -60,22 +59,6 @@ export function Settings({
             ))}
           </NativeSelect>
         </div>
-        <label className="form-label">
-          {studioModel ? 'Studio model' : 'Model override'}
-          <Input
-            readOnly={studioModel}
-            value={studioModel ? provider.model : settings.models[settings.provider] || ''}
-            placeholder={provider?.model || 'Provider default'}
-            maxLength={100}
-            spellCheck={false}
-            onChange={(e) =>
-              onChange({
-                ...settings,
-                models: { ...settings.models, [settings.provider]: e.target.value },
-              })
-            }
-          />
-        </label>
         <div className={'notice ' + (provider?.available ? '' : 'warn')}>
           <span className={'status-dot ' + (provider?.available ? '' : 'off')} />
           <span>
@@ -160,7 +143,6 @@ export function Coach({
         {
           chatId: id || undefined,
           provider: settings.provider,
-          model: provider.connection === 'vertex' ? undefined : settings.models[settings.provider] || undefined,
           message: question,
           files,
           includeTests,

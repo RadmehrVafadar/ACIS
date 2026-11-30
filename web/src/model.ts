@@ -75,7 +75,6 @@ export interface Catalog {
 }
 export interface CoachSettings {
   provider: ProviderId;
-  models: Partial<Record<ProviderId, string>>;
 }
 export interface Route {
   id: string | null;

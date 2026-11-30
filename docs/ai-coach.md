@@ -1,7 +1,8 @@
 # AI coach
 
-Open **Assistant settings** from the attempt dashboard or the Help menu to select a provider and model.
-In the hosted studio, invited learners can select **Gemini** to use the studio VM’s Google Cloud identity. [Hosted practice](hosted-practice.md)
+The coach selects **Gemini** by default when it is configured, and otherwise uses the first available provider.
+Open **Assistant settings** from the attempt dashboard or the Help menu to choose another provider.
+Hosted Gemini can use the studio VM’s Google Cloud identity. [Hosted practice](hosted-practice.md)
 
 ## Connect a provider
 
@@ -19,9 +20,9 @@ Copy-Item .env.example .env.local
 ```
 
 Edit the file and restart the launcher.
-A provider selection and model override can be stored in this browser.
-Keys stay on the host.
-Codex uses the model from its login unless you set `CODEX_MODEL` or select a model override.
+The browser remembers an explicit provider selection.
+The host controls the model for each provider and keeps the API keys.
+Codex uses the model from its login unless the operator sets `CODEX_MODEL`.
 For API providers, **Assistant settings** shows whether the corresponding key is configured.
 The first request verifies the key and model with the provider.
 
@@ -52,16 +53,23 @@ ACIS_VERTEX_REQUESTS_PER_MINUTE=10
 ACIS_VERTEX_MAX_OUTPUT_TOKENS=1400
 ```
 
-The first three settings select Vertex AI for hosted Gemini, including browsers with an older model override.
+The first three settings select Vertex AI and its model for hosted Gemini.
 With all Vertex settings unset, the existing Gemini API-key connection is available.
 While running as `acis`, the controller obtains short-lived credentials from the attached identity through Application Default Credentials.
 A `GOOGLE_APPLICATION_CREDENTIALS` override or a local ADC file takes precedence over the VM identity, so keep the service user's credential lookup clear of both. [ADC search order](https://cloud.google.com/docs/authentication/application-default-credentials)
 The studio firewall blocks learner containers from reaching the metadata service. [Attached service accounts](https://cloud.google.com/docs/authentication/set-up-adc-attached-service-account)
 
 The last two settings are optional positive integers with the defaults shown above.
-One controller shares the rolling 60-second request limit across all learners, attempts and chats.
-Each valid request reserves a slot before authentication, including requests that later fail.
+The Vertex connection also enforces a rolling 60-second request limit across the studio.
 The token cap applies to each generation.
+
+## Hosted coaching limits
+
+Each signed-in learner can send 20 coach requests per rolling hour, and the whole studio can send 600.
+All hosted providers, attempts and chats share these limits.
+The controller saves each reservation to the private attempt data directory before contacting the provider, so restarting the studio preserves the counts.
+Provider errors count toward the limits.
+A rate-limited request shows how long to wait before retrying.
 
 ## Verify a hosted connection and its usage
 
@@ -74,7 +82,7 @@ sudo systemd-run --wait --pipe --collect --uid=acis --property=EnvironmentFile=/
   "$(command -v node)" --test "$PWD/test/vertex.live.mjs"
 ```
 
-Sign in with an invited account, begin an attempt, choose **Gemini** in **Assistant settings**, and send a question.
+Sign in with an invited account, begin an attempt, and send a question with **Gemini**.
 A permission error points the operator to the VM identity, API enablement and project role.
 A Vertex quota or capacity error asks the learner to retry later, while the studio’s own limit shows the retry interval.
 
@@ -82,6 +90,22 @@ In **Billing → Reports**, filter to the ACIS project, service **Vertex AI** an
 For standard pay-as-you-go text requests with the example model and location, the input SKU is `255D-4FF7-8DB3` and the output SKU is `EF3E-6ED9-3CD1`. [Google Cloud Gemini SKU catalog](https://cloud.google.com/skus/sku-groups/gen-ai-gemini-models)
 Billing data typically appears within a day and can arrive later. [Request labels and Cloud Billing](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/add-labels-to-api-calls) · [Billing reports](https://cloud.google.com/billing/docs/how-to/reports) · [Reporting latency](https://cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage)
 For earlier confirmation, use Metrics Explorer in the same project and select `aiplatform.googleapis.com/publisher/online_serving/token_count` for the model, grouped by token `type`. [Vertex AI metrics](https://cloud.google.com/monitoring/api/metrics_gcp_a_b)
+
+## Monthly Vertex AI cost alert
+
+In **Billing > Budgets & alerts**, look for **ACIS Vertex AI monthly alert** on the studio project.
+The billing account's administrators and billing account users receive email when reported monthly Vertex AI costs reach 100 in the account currency. [Cloud Billing budget alerts](https://docs.cloud.google.com/billing/docs/how-to/budgets)
+To set this up for a new studio, set `PROJECT` to its project ID and run the following once with billing budget permissions. [Google Cloud CLI budget options](https://docs.cloud.google.com/sdk/gcloud/reference/billing/budgets/create)
+
+```sh
+gcloud services enable billingbudgets.googleapis.com --project="$PROJECT"
+BILLING_ACCOUNT=$(gcloud billing projects describe "$PROJECT" --format='value(billingAccountName)')
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')
+gcloud billing budgets create --billing-account="$BILLING_ACCOUNT" --billing-project="$PROJECT" \
+  --display-name="ACIS Vertex AI monthly alert" --budget-amount=100 --calendar-period=month \
+  --filter-projects="projects/$PROJECT_NUMBER" --filter-services=services/C7E2-9256-1C43 \
+  --threshold-rule=percent=1.0,basis=current-spend
+```
 
 ## During practice
 
