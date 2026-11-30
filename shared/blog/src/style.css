@@ -121,7 +121,7 @@ small { gap: 4px; font-size: 12px; color: var(--muted); font-weight: 400; }
   .heading-row { flex-wrap: wrap; }
   .surface { padding: 18px; }
 }
-@media(max-width:359px) {
+@media(max-width:399px) {
   .nav-inner { gap: 4px; }
   .nav-inner nav a svg { display: none; }
   .brand { font-size: 16px; }

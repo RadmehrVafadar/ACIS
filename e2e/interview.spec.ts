@@ -15,8 +15,7 @@ async function renderedReadme(page: Page) {
 async function openFileInEditor(page: Page, relative: string) {
   const name = path.basename(relative)
   const ide = page.frameLocator('iframe[title="Code editor"]')
-  await ide.getByRole('tab', { selected:true }).first().click()
-  await page.keyboard.press('Control+p')
+  await ide.getByRole('main').getByRole('tab', { selected: true }).first().press('Control+p')
   await ide.locator('.quick-input-widget input').fill(relative)
   await ide.locator('.quick-input-list .monaco-list-row').filter({ hasText: name }).first().click()
   return ide.locator('.monaco-editor[data-uri$="/' + name + '"]')
@@ -179,6 +178,7 @@ test('a Django learner reproduces the failure, repairs actual files in the IDE, 
   await device.selectOption('Mobile')
   await expect(myPosts).toBeVisible()
   await expect.poll(() => blog.locator('html').evaluate(html => [window.innerWidth, html.scrollWidth <= html.clientWidth])).toEqual([375, true])
+  await expect(blog.getByRole('button', { name: 'Logout', exact: true })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: info.outputPath('preview-navigation-mobile.png') })
   await device.selectOption('Fit')
   await blog.getByRole('link', { name: 'Write', exact: true }).click()
