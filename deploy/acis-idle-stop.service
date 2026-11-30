@@ -1,0 +1,9 @@
+[Unit]
+Description=Stop the studio VM after two hours of ACIS inactivity
+RequiresMountsFor=/srv/acis
+ConditionPathIsMountPoint=/srv/acis
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/acis/studio.env
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/acis-idle-stop.py

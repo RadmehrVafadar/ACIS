@@ -66,6 +66,27 @@ One controller process owns the persistent directory, deadlines and capacity.
 The sample requires the mounted disk before it starts.
 Use `journalctl -u acis` for setup failures.
 
+### Idle shutdown
+
+For a studio that powers off between practice sessions, install the idle timer alongside the controller.
+Both services read `ACIS_DATA_DIR` from `/etc/acis/studio.env`.
+The timer checks `$ACIS_DATA_DIR/attempts` every minute and keeps the VM running during a timed interview.
+Otherwise the two-hour idle window starts at the latest of boot, an attempt state write, or an expired interview deadline.
+A missing or unreadable store makes the check fail and leaves the VM running.
+
+```sh
+sudo install -D -m 0644 deploy/acis_idle_stop.py /usr/local/libexec/acis-idle-stop.py
+sudo install -m 0644 deploy/acis-idle-stop.service deploy/acis-idle-stop.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemd-run --wait --pipe --collect -p EnvironmentFile=/etc/acis/studio.env \
+  /usr/bin/python3 -I -B /usr/local/libexec/acis-idle-stop.py --dry-run
+sudo systemctl enable --now acis-idle-stop.timer
+```
+
+If HTTPS times out before a TCP connection is established, check the VM state and Compute Engine system events.
+After starting a stopped VM, use `sudo journalctl -b -1 -u acis-idle-stop.service --utc` to check the previous boot's shutdown decision.
+Verify recovery with a fresh browser session and an HTTPS GET to `/api/health`.
+
 ## Deploy from GitHub Actions
 
 Keep the [published release workflow](../.github/workflows/release.yml) and [Deploy ACIS workflow](../.github/workflows/deploy-acis.yml) on `prod`, the repository's default branch.

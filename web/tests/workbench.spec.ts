@@ -164,6 +164,42 @@ async function dragBy(page: Page, handle: Locator, distance: number) {
   await page.mouse.up();
 }
 
+test('API selection during Run survives startup on a resumed attempt', async ({ page, context }) => {
+  const { attempt } = await routeWorkbench(context);
+  attempt.status = 'active';
+  attempt.appStatus = 'running';
+  await page.goto(origin + '/?attempt=' + attempt.id);
+
+  let acceptRun!: () => void;
+  const pending = new Promise<void>((resolve) => { acceptRun = resolve; });
+  await page.route('**/attempts/*/run', async (route) => {
+    await pending;
+    await route.fulfill({ json: { ok: true } });
+  });
+  const run = page.getByRole('button', { name: 'Run', exact: true });
+  const api = page.getByRole('button', { name: 'Backend 8080' });
+  const frame = page.locator('iframe[title="Application preview"]');
+  try {
+    await run.click();
+    await expect(run).toBeDisabled();
+    await api.click();
+    await expect(api).toHaveAttribute('aria-pressed', 'true');
+    await expect(frame).toBeHidden();
+    await expect(frame).toHaveAttribute('src', attempt.previews[0].url);
+  } finally {
+    attempt.appStatus = 'starting';
+    acceptRun();
+  }
+  await page.waitForResponse((response) => response.url() === origin + '/api/attempts/' + attempt.id);
+  await expect(page.getByRole('heading', { name: 'Starting application' })).toBeVisible();
+  await expect(api).toHaveAttribute('aria-pressed', 'true');
+  attempt.appStatus = 'running';
+  await expect(run).toBeEnabled();
+  await expect(api).toHaveAttribute('aria-pressed', 'true');
+  await expect(frame.contentFrame().getByLabel('Working draft')).toBeVisible();
+  await expect(frame).toHaveAttribute('src', attempt.previews[1].url);
+});
+
 test('dock Preview beside AI Assistant and resize both panes without losing live work', async ({
   page,
   context,
