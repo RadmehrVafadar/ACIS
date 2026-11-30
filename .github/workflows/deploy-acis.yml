@@ -21,6 +21,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: acis_test
+          POSTGRES_PASSWORD: acis-test
+        ports:
+          - 5432
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
       - name: Check the release commit
         if: github.event_name == 'workflow_dispatch'
@@ -39,14 +48,18 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Install filesystem ACL tools for workspace tests
+        run: sudo apt-get install -y acl
       - run: npm run lint && npm run lint:docs && npm run typecheck && npm test && npm run build
+        env:
+          ACIS_TEST_DATABASE_URL: postgresql://postgres:acis-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/acis_test
       - run: python3 -m unittest discover -s test -p 'test_idle_stop.py'
-      - name: Install Chromium and filesystem ACL tools
-        run: |
-          npx playwright install --with-deps chromium
-          sudo apt-get install -y acl
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
       - name: Run Docker-backed interview tests
         id: interview
+        env:
+          ACIS_TEST_DATABASE_URL: postgresql://postgres:acis-test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/acis_test
         run: |
           npm run doctor
           npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts

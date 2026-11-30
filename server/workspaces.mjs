@@ -75,7 +75,7 @@ export class WorkspaceGateway {
 
   async resolve(grant) {
     const user = await this.sessions.authenticate(grant.session)
-    return this.target(this.attempts.get(grant.id, user.uid), grant)
+    return this.target(await this.attempts.get(grant.id, user.uid), grant)
   }
 
   async redeem(req, res) {

@@ -3,7 +3,7 @@ import path from 'node:path'
 import http from 'node:http'
 import { createHash } from 'node:crypto'
 import express from 'express'
-import { Attempts } from './attempts.mjs'
+import { openAttempts } from './attempt-store.mjs'
 import { catalog } from './packs.mjs'
 import { providers } from './coach.mjs'
 import { root, data, fault } from './files.mjs'
@@ -79,13 +79,13 @@ export function application(attempts, sessions, gateway) {
       next()
     })
   }
-  app.get('/api/catalog', (req, res) =>
-    res.json({ problems: catalog(), attempts: attempts.list(req.ownerUid), providers: providers(Boolean(sessions), attempts.vertex) }),
+  app.get('/api/catalog', async (req, res) =>
+    res.json({ problems: catalog(), attempts: await attempts.list(req.ownerUid), providers: providers(Boolean(sessions), attempts.vertex) }),
   )
-  app.post('/api/attempts', (req, res) => res.status(201).json({ id: attempts.create(req.body || {}, req.ownerUid).id }))
-  app.param('id', (req, _res, next, id) => {
+  app.post('/api/attempts', async (req, res) => res.status(201).json({ id: (await attempts.create(req.body || {}, req.ownerUid)).id }))
+  app.param('id', async (req, _res, next, id) => {
     try {
-      req.attempt = attempts.get(id, req.ownerUid)
+      req.attempt = await attempts.get(id, req.ownerUid)
       next()
     } catch (err) {
       next(err)
@@ -140,18 +140,22 @@ export function application(attempts, sessions, gateway) {
       case 'retry':
         attempts.retry(a)
         break
-      case 'chat':
-        return res.json(await attempts.chat(a, req.body || {}))
+      case 'chat': {
+        const reply = await attempts.chat(a, req.body || {})
+        await attempts.flush?.()
+        return res.json(reply)
+      }
       default:
         throw fault('Unknown interview action.', 404)
     }
+    await attempts.flush?.()
     res.json({ ok: true })
   })
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }))
   app.use(express.static(path.join(root, 'dist')))
   app.use((err, _req, res, _next) => {
     const status = err.status || 500
-    if (status >= 500) console.error(err.message)
+    if (status >= 500) console.error(err.cause?.message || err.message)
     res.status(status).json({ error: err.message || 'The request failed.' })
   })
   return app
@@ -168,15 +172,27 @@ export function controllerServer(attempts, sessions) {
   return server
 }
 
-export async function listen(port, sessions) {
+export async function listen(port, sessions, now = Date.now) {
   if (!fs.existsSync(path.join(root, 'dist', 'index.html')))
     throw new Error('Build the assessment UI with npm run build.')
-  const attempts = new Attempts(runtime, { hosted: Boolean(sessions), maxWorkbenches: sessions?.config.maxWorkbenches })
-  const server = controllerServer(attempts, sessions)
-  await new Promise((resolve, reject) => {
-    server.listen(port, '127.0.0.1', resolve)
-    server.on('error', reject)
+  const attempts = await openAttempts(runtime, {
+    hosted: Boolean(sessions), now, maxWorkbenches: sessions?.config.maxWorkbenches,
+    dir: sessions?.config.dataDir && path.join(sessions.config.dataDir, 'attempts'),
+    databaseUrl: sessions?.config.databaseUrl, workerId: sessions?.config.workerId,
+    // The database session fences this VM. Stop serving as soon as its exclusive lock is lost.
+    onDisconnect: () => { console.error('Lost the shared attempt database session. Restarting the controller.'); process.exit(1) },
   })
+  const server = controllerServer(attempts, sessions)
+  try {
+    await new Promise((resolve, reject) => {
+      server.listen(port, '127.0.0.1', resolve)
+      server.once('error', reject)
+    })
+  } catch (error) {
+    server.emit('shutdown-workspaces')
+    await attempts.closeStorage?.()
+    throw error
+  }
   attempts.tick()
   for (const a of attempts.items.values()) {
     if ((a.status === 'ready' || a.status === 'active') && !attempts.finalizers.has(a.id))
@@ -200,6 +216,7 @@ export async function listen(port, sessions) {
           attempts.persist(a)
         }),
     )
+    await attempts.closeStorage?.()
   }
   return { server, attempts, close }
 }

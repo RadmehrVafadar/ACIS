@@ -14,7 +14,7 @@ import {
   fingerprint,
   sourceFiles,
 } from './files.mjs'
-import { loadPack, published, materializeGold, patchVariant, variantFor } from './packs.mjs'
+import { loadPack, loadPublishedPack, materializeGold, patchVariant, variantFor } from './packs.mjs'
 import { answer } from './coach.mjs'
 import { createVertexCoach } from './vertex.mjs'
 
@@ -40,6 +40,21 @@ function previewTabs(attempt) {
   return previews
 }
 
+export function attemptSummary({ id, problemId, title, status, seed, deadline, createdAt, completionReason }) {
+  return { id, problemId, title, status, seed, deadline, createdAt, completionReason }
+}
+
+export function* savedAttempts(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name, 'state.json')
+    if (entry.isDirectory() && fs.existsSync(file)) {
+      const attempt = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (entry.name !== attempt.id) throw new Error('Attempt directory does not match its saved ID: ' + entry.name)
+      yield attempt
+    }
+  }
+}
+
 export class Attempts {
   constructor(runtime, options = {}) {
     this.runtime = runtime
@@ -59,10 +74,7 @@ export class Attempts {
     this.finalizers = new Map()
     this.requests = new Map()
     mkdir(this.dir)
-    for (const entry of fs.readdirSync(this.dir, { withFileTypes: true })) {
-      const file = path.join(this.dir, entry.name, 'state.json')
-      if (!entry.isDirectory() || !fs.existsSync(file)) continue
-      const a = JSON.parse(fs.readFileSync(file, 'utf8'))
+    for (const a of options.records ?? savedAttempts(this.dir)) {
       if ((a.ownerUid != null) !== this.hosted) continue
       this.items.set(a.id, a)
       // Older ready workspaces have only their creation time to anchor the reservation.
@@ -76,13 +88,13 @@ export class Attempts {
     }
   }
 
-  #owner(ownerUid) {
+  owner(ownerUid) {
     if (!this.hosted) return null
     if (typeof ownerUid !== 'string' || !ownerUid) throw fault('Sign in to access your attempts.', 401)
     return ownerUid
   }
   get(id, ownerUid) {
-    const owner = this.#owner(ownerUid)
+    const owner = this.owner(ownerUid)
     const a = this.items.get(id)
     if (!a || (a.ownerUid ?? null) !== owner) throw fault('Attempt not found.', 404)
     return a
@@ -108,20 +120,11 @@ export class Attempts {
     a.logs = [...a.logs, ...titleLog(line)].slice(-140)
   }
   list(ownerUid) {
-    const owner = this.#owner(ownerUid)
+    const owner = this.owner(ownerUid)
     return Array.from(this.items.values())
       .filter((a) => (a.ownerUid ?? null) === owner)
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(({ id, problemId, title, status, seed, deadline, createdAt, completionReason }) => ({
-        id,
-        problemId,
-        title,
-        status,
-        seed,
-        deadline,
-        createdAt,
-        completionReason,
-      }))
+      .map(attemptSummary)
   }
   lease(a, tab, { editor = true } = {}) {
     if (typeof tab !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(tab))
@@ -188,7 +191,7 @@ export class Attempts {
   }
 
   create({ problemId = 'blog-django', seed } = {}, ownerUid) {
-    const owner = this.#owner(ownerUid)
+    const owner = this.owner(ownerUid)
     if (this.hosted) {
       const occupied = [...this.items.values()].filter((a) => a.status !== 'review' && a.status !== 'stopped')
       if (occupied.some((a) => a.ownerUid === owner))
@@ -196,25 +199,24 @@ export class Attempts {
       if (occupied.length >= this.maxWorkbenches)
         throw fault('All workbenches are in use. Try again when a workspace is free.', 503)
     }
-    const pack = loadPack(problemId)
-    if (!published(pack)) throw fault('Validate this problem before launching it.', 409)
-    seed = String(seed ?? this.list(owner).filter((a) => a.problemId === pack.id).length)
+    const nextSeed = seed ?? this.list(owner).filter((a) => a.problemId === problemId).length
+    const pack = loadPublishedPack(problemId)
+    const attempt = this.newAttempt(pack, nextSeed, owner)
+    this.writeStarter(attempt, pack)
+    this.items.set(attempt.id, attempt)
+    this.prepare(attempt, pack)
+    return attempt
+  }
+
+  newAttempt(pack, seed, owner) {
+    seed = String(seed)
     if (!/^[a-zA-Z0-9._-]{1,64}$/.test(seed))
       throw fault('Use a seed of 1 to 64 letters, digits, dots, underscores, or hyphens.')
-    const id = randomUUID(),
-      folder = path.join(this.dir, id)
+    const id = randomUUID(), folder = path.join(this.dir, id)
     const starter = path.join(folder, 'starter'),
       workspace = path.join(folder, 'workspace')
     const variant = variantFor(pack, seed)
-    materializeGold(pack, starter)
-    patchVariant(pack, variant, starter)
-    copyWorkspace(starter, workspace)
-    // An author can edit or remove the problem pack while an interview is running.
-    const debrief = fs
-      .readFileSync(path.join(pack.dir, 'instructor', 'variants', variant.id + '.md'), 'utf8')
-      .trim()
-    writeJson(path.join(folder, 'contract.json'), { ...pack, dir: undefined, project: undefined, debrief })
-    const a = {
+    return {
       id,
       ownerUid: owner ?? undefined,
       problemId: pack.id,
@@ -240,9 +242,16 @@ export class Attempts {
       chats: [],
       logs: [],
     }
-    this.items.set(id, a)
-    this.prepare(a, pack)
-    return a
+  }
+
+  writeStarter(a, pack) {
+    const variant = pack.variants.find(entry => entry.id === a.variant)
+    materializeGold(pack, a.starter)
+    patchVariant(pack, variant, a.starter)
+    copyWorkspace(a.starter, a.workspace)
+    // An author can edit or remove the problem pack while an interview is running.
+    const debrief = fs.readFileSync(path.join(pack.dir, 'instructor', 'variants', a.variant + '.md'), 'utf8').trim()
+    writeJson(path.join(this.folder(a), 'contract.json'), { ...pack, dir: undefined, project: undefined, debrief })
   }
 
   prepare(a, pack = this.contract(a)) {

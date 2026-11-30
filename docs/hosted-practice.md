@@ -12,6 +12,7 @@ Learners open the studio URL and choose **Sign in with Google**.
    Create its private directory with `sudo install -d -o acis -g acis -m 0700 /srv/acis/attempt-data`.
    For a replacement VM to retain live exercise databases, also place Docker's data root on persistent storage.
    Back up the attempt directory and Docker volumes.
+   For shared history, database-backed reservations and VM replacement, follow [hosted attempt storage](attempt-storage.md).
 3. Point `studio.example.com` and `*.work.example.com` at the VM's reserved address.
    Replace these names throughout with two sibling names under a registrable domain you control.
    Provision and renew a certificate covering the studio and the workspace wildcard, for example using a DNS challenge.
@@ -62,7 +63,8 @@ sudo systemctl reload caddy
 
 The Node listener and all published workbench ports bind to loopback.
 Caddy preserves the public Host header and proxies both HTTPS and WebSockets.
-One controller process owns the persistent directory, deadlines and capacity.
+One controller runs Docker for its assigned workspaces.
+In shared storage mode, PostgreSQL records deadlines, reservations and host assignments.
 The sample requires the mounted disk before it starts.
 Use `journalctl -u acis` for setup failures.
 
@@ -109,6 +111,7 @@ The release workflow starts **Deploy ACIS** on `prod` and passes the tagged comm
 If the dispatched commit differs from the tag, the deploy run fails before checking out code or authenticating to Google Cloud.
 To deploy manually, open **Actions → Deploy ACIS → Run workflow**, select `prod` and leave `release_sha` empty.
 Pull requests to `prod` and production deployments run `npm run test:e2e -- e2e/interview.spec.ts e2e/hosted.spec.ts` with Chromium and Docker Compose on the GitHub runner.
+The verification job supplies a disposable PostgreSQL service for the shared storage and hosted browser tests.
 The interview and hosted workspace tests must pass before the deployment job can authenticate to Google Cloud.
 If an interview test fails, open the `interview-test-results` artifact for its Playwright trace and screenshots.
 The workflow checks the commit, fails if the VM is stopped, and deploys only if that exact commit is still at the head of `origin/prod`.

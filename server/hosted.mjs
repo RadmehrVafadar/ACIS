@@ -44,6 +44,7 @@ export function hostedConfig(env = process.env) {
   if (!Number.isSafeInteger(maxWorkbenches) || maxWorkbenches < 1)
     throw new Error('ACIS_MAX_WORKBENCHES must be a positive integer.')
   return { app, workspaceDomain, invites: env.ACIS_ALLOWED_EMAILS_FILE, maxWorkbenches,
+    dataDir: env.ACIS_DATA_DIR, databaseUrl: env.ACIS_DATABASE_URL, workerId: env.ACIS_WORKER_ID,
     firebase: { projectId, apiKey: env.ACIS_FIREBASE_API_KEY, authDomain: projectId + '.firebaseapp.com' } }
 }
 
