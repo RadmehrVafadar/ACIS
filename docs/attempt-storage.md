@@ -74,6 +74,7 @@ Legacy hosted installations can continue in file mode until cutover, and `npm ru
 
 Set `ACIS_TEST_DATABASE_URL` to a dedicated PostgreSQL test database whose role can create schemas.
 Run `node --test test/attempt-storage.test.mjs` for concurrent reservations, VM replacement, import, rollback and interrupted writes.
+The failed-write regression deliberately triggers the PostgreSQL constraint `simulate_write_failure` and verifies that a restarted controller recovers the attempt.
 Run `npm run test:e2e -- e2e/hosted.spec.ts` with the same variable for the browser and Docker flows.
 Each test fixture creates and removes its own schema.
 

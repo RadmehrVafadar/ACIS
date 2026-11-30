@@ -29,8 +29,19 @@ jobs:
           POSTGRES_PASSWORD: acis-test
         ports:
           - 5432
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+        options: >-
+          --health-cmd "PGPASSWORD=$POSTGRES_PASSWORD psql -w -h 127.0.0.1 -U postgres -d $POSTGRES_DB -c 'SELECT 1'"
+          --health-interval 2s --health-timeout 5s --health-retries 15
     steps:
+      - name: Check PostgreSQL health probe logins
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          logs=$(docker logs "$POSTGRES_CONTAINER" 2>&1)
+          if grep -Eq 'FATAL:.*(role .* does not exist|password authentication failed)' <<< "$logs"; then
+            echo "::error::The PostgreSQL health probe used invalid credentials."
+            exit 1
+          fi
       - name: Check the release commit
         if: github.event_name == 'workflow_dispatch'
         env:
