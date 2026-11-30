@@ -15,8 +15,7 @@ async function renderedReadme(page: Page) {
 async function openFileInEditor(page: Page, relative: string) {
   const name = path.basename(relative)
   const ide = page.frameLocator('iframe[title="Code editor"]')
-  await ide.getByRole('tab', { selected:true }).first().click()
-  await page.keyboard.press('Control+p')
+  await ide.getByRole('main').getByRole('tab', { selected: true }).first().press('Control+p')
   await ide.locator('.quick-input-widget input').fill(relative)
   await ide.locator('.quick-input-list .monaco-list-row').filter({ hasText: name }).first().click()
   return ide.locator('.monaco-editor[data-uri$="/' + name + '"]')
