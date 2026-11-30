@@ -218,15 +218,16 @@ export async function hostedAnswer(provider, model, input, signal, http = fetch)
   return answer
 }
 
-export async function answer(attempt, body, history, signal, vertex) {
-  const provider = providers(Boolean(attempt.ownerUid), vertex).find((p) => p.id === body.provider)
+export async function answer(attempt, body, history, signal, vertex, reserveRequest) {
+  const provider = providers(Boolean(attempt.ownerUid), vertex).find((p) => p.id === (body.provider ?? 'gemini'))
   if (!provider) throw fault('Choose Codex CLI, OpenAI, or Gemini.')
-  const model = provider.connection === 'vertex' ? provider.model : body.model || provider.model
+  const model = provider.model
   if (model && (typeof model !== 'string' || !/^[\w.:-]{1,100}$/.test(model)))
     throw fault('Invalid model name.')
   const input = coachInput(attempt, body, history)
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(90000)])
-  if (provider.connection === 'vertex') return vertex.generate(input, instruction, deadline)
+  if (provider.connection === 'vertex') return vertex.generate(input, instruction, deadline, reserveRequest)
+  if (provider.available) reserveRequest?.()
   return provider.id === 'codex'
     ? codexAnswer(codexCommand(), input, model, deadline)
     : hostedAnswer(provider.id, model, input, deadline)

@@ -121,10 +121,11 @@ test('hosted API accepts only invited Google sessions and scopes every attempt r
   assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
 })
 
-test('an invited learner can select Gemini and send only selected context through the studio VM identity', async t => {
+test('an invited learner defaults to the studio Gemini model and receives the hourly limit', async t => {
   const previous = process.env
   process.env = { ...previous, GEMINI_API_KEY: '', ACIS_VERTEX_PROJECT: 'acis-beta',
-    ACIS_VERTEX_LOCATION: 'global', ACIS_VERTEX_MODEL: 'gemini-test', ACIS_VERTEX_MAX_OUTPUT_TOKENS: '512' }
+    ACIS_VERTEX_LOCATION: 'global', ACIS_VERTEX_MODEL: 'gemini-test', ACIS_VERTEX_MAX_OUTPUT_TOKENS: '512',
+    ACIS_VERTEX_REQUESTS_PER_MINUTE: '30' }
   t.after(() => { process.env = previous })
   const adc = t.mock.method(applicationDefault(), 'getAccessToken', async () => ({ access_token: 'test-adc' }))
   const generate = t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -155,12 +156,16 @@ test('an invited learner can select Gemini and send only selected context throug
   const route = '/api/attempts/' + id
   assert.equal((await post(route + '/begin', {})).status, 200)
   fs.writeFileSync(path.join(store.get(id, 'alice').workspace, 'note.txt'), 'selected context')
-  const reply = await post(route + '/chat', { provider: 'gemini', model: 'old-browser-override',
-    message: 'What should I check?', files: ['note.txt'], maxOutputTokens: 99999 })
+  const question = { model: 'old-browser-override', message: 'What should I check?', files: ['note.txt'], maxOutputTokens: 99999 }
+  const reply = await post(route + '/chat', question)
   assert.equal(reply.status, 200, reply.text)
   assert.equal(reply.json().content, 'Read the failing assertion.')
-  assert.equal(adc.mock.callCount(), 1)
-  assert.equal(generate.mock.callCount(), 1)
+  for (let i = 1; i < 20; i++) assert.equal((await post(route + '/chat', question)).status, 200)
+  const limited = await post(route + '/chat', question)
+  assert.equal(limited.status, 429)
+  assert.match(limited.json().error, /20 coach requests/)
+  assert.equal(adc.mock.callCount(), 20)
+  assert.equal(generate.mock.callCount(), 20)
 })
 
 test('Firebase account revocation and session expiry invalidate an existing site session', async t => {

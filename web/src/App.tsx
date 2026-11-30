@@ -49,9 +49,16 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     [modal, setModal] = useState<Modal>(null),
     [help, setHelp] = useState(false);
   const [theme, setTheme] = useState(() => readLocal<'dark' | 'light'>('acis-theme', 'dark'));
-  const [settings, setSettings] = useState(() =>
-    readLocal<CoachSettings>(account ? 'acis-hosted-coach' : 'acis-coach', { provider: account ? 'openai' : 'codex', models: {} }),
-  );
+  const coachKey = account ? 'acis-hosted-coach' : 'acis-coach';
+  const [preference, setPreference] = useState(() => {
+    const saved = readLocal<(CoachSettings & { models?: Record<string, string> }) | null>(coachKey, null);
+    // Older clients saved the default on startup, even when the learner never chose a provider.
+    const oldDefault = account ? 'openai' : 'codex';
+    if (!saved?.provider || (saved.models && saved.provider === oldDefault && !saved.models[oldDefault])) return null;
+    return { provider: saved.provider };
+  });
+  const available = catalog.providers.filter((p) => p.available);
+  const settings = preference ?? { provider: available.find((p) => p.id === 'gemini')?.id ?? available[0]?.id ?? 'gemini' };
   const pulse = useRef<() => void>(() => {}),
     menu = useRef<HTMLDivElement>(null),
     currentId = useRef(route.id);
@@ -161,9 +168,6 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     document.documentElement.dataset.theme = theme;
     writeLocal('acis-theme', theme);
   }, [theme]);
-  useEffect(() => {
-    writeLocal(account ? 'acis-hosted-coach' : 'acis-coach', settings);
-  }, [settings, account]);
   useEffect(() => {
     document.title = attempt?.title ? attempt.title + ' - ' + studioName : studioName;
   }, [attempt?.title]);
@@ -443,7 +447,10 @@ export default function App({ account }: { account?: { email: string; onSignOut:
         <Settings
           providers={catalog.providers}
           settings={settings}
-          onChange={setSettings}
+          onChange={(next) => {
+            setPreference(next);
+            writeLocal(coachKey, next);
+          }}
           onClose={() => setModal(null)}
         />
       )}

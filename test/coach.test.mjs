@@ -3,7 +3,8 @@ import test from 'node:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { coachInput, codexAnswer, hostedAnswer } from '../server/coach.mjs'
+import { answer, coachInput, codexAnswer, hostedAnswer } from '../server/coach.mjs'
+import { Attempts } from '../server/attempts.mjs'
 
 test('only selected candidate text and the requested test output enter the coach input', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-context-test-'))
@@ -67,6 +68,59 @@ test('hosted adapters use the native authenticated endpoint and return only the 
       /429/,
     )
   }
+})
+
+test('the API-key providers use the host model even when an older client sends an override', async (t) => {
+  const previous = process.env
+  process.env = { ...previous, OPENAI_API_KEY: 'fixture', OPENAI_MODEL: 'host-openai',
+    GEMINI_API_KEY: 'fixture', GEMINI_MODEL: 'host-gemini' }
+  t.after(() => { process.env = previous })
+  const models = []
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    models.push(JSON.parse(init.body).model)
+    return Response.json({ output: [{ type: 'message', content: [{ type: 'output_text', text: 'Hint' }] }],
+      steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Hint' }] }] })
+  })
+  for (const provider of ['openai', 'gemini'])
+    await answer({ ownerUid: 'alice', prompt: 'Practice' }, { provider, model: 'old-client-model', message: 'Help?' },
+      [], new AbortController().signal)
+  assert.deepEqual(models, ['host-openai', 'host-gemini'])
+})
+
+test('hosted coaching enforces both rolling hourly limits across attempts, providers and restarts', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-coach-limit-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const previous = process.env
+  process.env = { ...previous, OPENAI_API_KEY: 'fixture', GEMINI_API_KEY: 'fixture' }
+  for (const key of Object.keys(process.env)) if (key.startsWith('ACIS_VERTEX_')) delete process.env[key]
+  t.after(() => { process.env = previous })
+  const http = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    output: [{ type: 'message', content: [{ type: 'output_text', text: 'Hint' }] }],
+    steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Hint' }] }],
+  }))
+  let now = 5000
+  const options = { dir, hosted: true, now: () => now }
+  let store = new Attempts({}, options)
+  const attempt = (ownerUid, id = ownerUid) => ({ ownerUid, id, status: 'active', prompt: 'Practice', chats: [] })
+  const ask = (a, provider = 'gemini') => store.chat(a, { provider, message: 'Help?', ownerUid: 'different-account' })
+  const alice = attempt('alice')
+  await assert.rejects(store.chat(alice, { provider: 'gemini', message: '' }), { status: 400 })
+  for (let n = 0; n < 19; n++) await ask(alice)
+  const pending = ask(attempt('alice', 'second'), 'openai')
+  await assert.rejects(ask(alice), { status: 429, message: /20/ })
+  await pending
+  store = new Attempts({}, options)
+  await assert.rejects(ask(attempt('alice', 'third')), { status: 429 })
+  for (let n = 1; n < 30; n++) {
+    const learner = attempt('learner-' + n)
+    for (let i = 0; i < 20; i++) await ask(learner)
+  }
+  now += 3600000 - 1
+  await assert.rejects(ask(attempt('next')), { status: 429, message: /600/ })
+  assert.equal(http.mock.callCount(), 600)
+  now++
+  await ask(alice)
+  assert.equal(http.mock.callCount(), 601)
 })
 
 test('Codex receives stdin in a read-only context and only its assistant message is surfaced', async (t) => {

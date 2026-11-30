@@ -515,6 +515,25 @@ export class Attempts {
     return sourceFiles(a.workspace)
   }
 
+  reserveCoachRequest(ownerUid) {
+    const file = path.join(this.dir, 'coach-requests.json')
+    const now = this.now()
+    const hour = 60 * 60 * 1000
+    const requests = fs.existsSync(file)
+      ? JSON.parse(fs.readFileSync(file, 'utf8')).filter((request) => request.at > now - hour)
+      : []
+    function check(window, limit, subject) {
+      if (window.length < limit) return
+      const seconds = Math.ceil((window[0].at + hour - now) / 1000)
+      throw fault(`${subject} reached the hourly limit of ${limit} coach requests. Try again in ${seconds}s.`, 429)
+    }
+    check(requests.filter((request) => request.uid === ownerUid), 20, 'You')
+    check(requests, 600, 'The studio')
+    // Reserve on disk before provider I/O so simultaneous chats and controller restarts share the limits.
+    requests.push({ uid: ownerUid, at: now })
+    writeJson(file, requests)
+  }
+
   async chat(a, body) {
     this.active(a)
     if (this.requests.has(a.id)) throw fault('Wait for the current reply.', 409)
@@ -524,7 +543,8 @@ export class Attempts {
     const controller = new AbortController()
     this.requests.set(a.id, controller)
     try {
-      const content = await this.answer(a, body, chat.messages, controller.signal, this.vertex)
+      const reserve = this.hosted ? () => this.reserveCoachRequest(a.ownerUid) : undefined
+      const content = await this.answer(a, body, chat.messages, controller.signal, this.vertex, reserve)
       this.active(a)
       chat.messages.push({ role: 'user', content: body.message.trim() }, { role: 'assistant', content })
       if (!existing) a.chats.push(chat)
