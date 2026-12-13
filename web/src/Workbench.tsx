@@ -11,7 +11,7 @@ import {
   SearchPlus,
   SearchMinus,
 } from '@keyline-icons/react/duotone';
-import type { Attempt, CoachSettings, Provider } from './model';
+import type { Attempt } from './model';
 import { gradeLabel } from './model';
 import { Coach } from './Coach';
 import { Preview } from './Preview';
@@ -22,20 +22,14 @@ import { useWorkbenchLayout } from './workbench-layout';
 export default function Workbench({
   attempt,
   awaitingRun,
-  providers,
-  settings,
   action,
   busy,
-  onSettings,
   refresh,
 }: {
   attempt: Attempt;
   awaitingRun: boolean;
-  providers: Provider[];
-  settings: CoachSettings;
   action: (path: string) => Promise<boolean>;
   busy: boolean;
-  onSettings: () => void;
   refresh: () => void;
 }) {
   const workspace = useWorkbenchLayout();
@@ -227,9 +221,6 @@ export default function Workbench({
             assistant: (
               <Coach
                 attempt={attempt}
-                providers={providers}
-                settings={settings}
-                onSettings={onSettings}
                 refresh={refresh}
               />
             ),

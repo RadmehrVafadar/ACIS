@@ -1,10 +1,34 @@
-# AI coach
+# Interview chat
 
-The coach selects **Gemini** by default when it is configured, and otherwise uses the first available provider.
-Open **Assistant settings** from the attempt dashboard or the Help menu to choose another provider.
-Hosted Gemini can use the studio VM’s Google Cloud identity. [Hosted practice](hosted-practice.md)
+The assistant uses two fixed local replies.
 
-## Connect a provider
+## Why
+
+The learner works independently without hints, execution details, or advice.
+
+## How it works
+
+Standalone greetings, thanks, and acknowledgments receive “Noted.”
+Every other message receives “Let’s keep our focus on the task.”
+Chat uses no model, credentials, files, or test output.
+Conversations are saved with the attempt and do not affect grading.
+
+## Key files
+
+- `server/interview-chat.mjs` limits replies and filters saved conversations.
+- `server/attempts.mjs` saves chat and returns filtered history for practice and review.
+
+## Decisions and gotchas
+
+Older free-form assistant messages remain on disk and appear as the fixed refusal in the interface.
+
+Hosted chat retains the existing hourly limits of 20 messages per learner and 600 per studio.
+
+## Inactive provider configuration
+
+Interview chat bypasses all provider adapters, including configured hosted Gemini instances.
+
+## Adapter configuration for standalone tests
 
 | Provider | Host configuration |
 | --- | --- |
@@ -20,11 +44,8 @@ Copy-Item .env.example .env.local
 ```
 
 Edit the file and restart the launcher.
-The browser remembers an explicit provider selection.
 The host controls the model for each provider and keeps the API keys.
 Codex uses the model from its login unless the operator sets `CODEX_MODEL`.
-For API providers, **Assistant settings** shows whether the corresponding key is configured.
-The first request verifies the key and model with the provider.
 
 ## Configure Vertex AI
 
@@ -66,9 +87,6 @@ The token cap applies to each generation.
 ## Hosted coaching limits
 
 Each signed-in learner can send 20 coach requests per rolling hour, and the whole studio can send 600.
-All hosted providers, attempts and chats share these limits.
-The controller saves each reservation to the private attempt data directory before contacting the provider, so restarting the studio preserves the counts.
-Provider errors count toward the limits.
 A rate-limited request shows how long to wait before retrying.
 
 ## Verify a hosted connection and its usage
@@ -81,10 +99,6 @@ cd /opt/acis
 sudo systemd-run --wait --pipe --collect --uid=acis --property=EnvironmentFile=/etc/acis/studio.env \
   "$(command -v node)" --test "$PWD/test/vertex.live.mjs"
 ```
-
-Sign in with an invited account, begin an attempt, and send a question with **Gemini**.
-A permission error points the operator to the VM identity, API enablement and project role.
-A Vertex quota or capacity error asks the learner to retry later, while the studio’s own limit shows the retry interval.
 
 In **Billing → Reports**, filter to the ACIS project, service **Vertex AI** and request label `acis_feature=coach`, then group by **SKU**.
 For standard pay-as-you-go text requests with the example model and location, the input SKU is `255D-4FF7-8DB3` and the output SKU is `EF3E-6ED9-3CD1`. [Google Cloud Gemini SKU catalog](https://cloud.google.com/skus/sku-groups/gen-ai-gemini-models)
@@ -106,22 +120,3 @@ gcloud billing budgets create --billing-account="$BILLING_ACCOUNT" --billing-pro
   --filter-projects="projects/$PROJECT_NUMBER" --filter-services=services/C7E2-9256-1C43 \
   --threshold-rule=percent=1.0,basis=current-spend
 ```
-
-## During practice
-
-Ask about a requirement, an assertion, syntax, or the next diagnostic step.
-Use **Add Context** to select up to four text files and optionally include the latest test output.
-The provider receives the public question, recent conversation, your message, and selected context.
-Instructor files stay outside the learner workspace and the coaching request.
-
-The Codex adapter runs in a temporary working directory with a read-only sandbox and shell, app, and browser tools disabled.
-Hosted adapters send text-only requests.
-The coach is instructed to guide the investigation and withhold complete repairs.
-Chat history is stored locally with the attempt and has no effect on the grade.
-The IDE, preview, timer, and grader operate independently of any model connection.
-
-## Provider references
-
-The local adapter uses the CLI's non-interactive JSON event output. [Codex non-interactive mode](https://developers.openai.com/codex/noninteractive)
-
-The controller uses OpenAI Responses, Gemini Interactions for API keys, and Vertex AI `generateContent` for the VM identity. [OpenAI Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Gemini text generation](https://ai.google.dev/gemini-api/docs/text-generation) · [Vertex AI inference](https://cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference)

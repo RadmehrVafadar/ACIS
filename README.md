@@ -11,7 +11,7 @@ Practice a timed AI-assisted coding interview in a real browser IDE with editabl
 - Django exercises in room scheduling, parcel scan retries, invoice reconciliation, and ticket pagination.
 - The reference publishing exercise in Node.js and MongoDB.
 - Live application previews, real test failures, source changes, and post-interview review.
-- An optional coach with local Codex CLI, API-key providers, or Gemini through the hosted studio’s Google Cloud identity.
+- Interview chat with fixed replies and saved history.
 - File-based problem authoring with a scaffold command and a validator.
 
 ## Quick start
@@ -38,5 +38,5 @@ To open a particular exercise directly, run `npm run mock -- --problem room-book
 - [Hosted practice on GCP](docs/hosted-practice.md) covers verified Google sign-in, optional invitations, private workbenches and capacity limits.
 - [Studio wake-up](docs/studio-wake.md) explains how to browse while the VM is off and size the server for a group.
 - [Practice sessions](docs/practice-sessions.md) covers the timer, controls, local state, and review.
-- [Configure the coach](docs/ai-coach.md) covers Codex, OpenAI, Gemini, and model selection.
+- [Interview chat](docs/ai-coach.md) covers fixed replies and history.
 - [Author a problem](docs/problem-authoring.md) walks through adding, validating, and launching a Django exercise.

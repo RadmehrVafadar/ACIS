@@ -9,7 +9,7 @@ import test from 'node:test'
 import { applicationDefault } from 'firebase-admin/app'
 import { Attempts } from '../server/attempts.mjs'
 import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
-import { controllerServer } from '../server/http.mjs'
+import { controllerServer, listen } from '../server/http.mjs'
 
 async function start(t, server) {
   server.listen(0, '127.0.0.1')
@@ -59,6 +59,17 @@ test('hosted configuration requires HTTPS, sibling workspace origins and persist
     { ACIS_DATA_DIR: '' }, { ACIS_ALLOWED_EMAILS_FILE: 'relative' }, { ACIS_FIREBASE_API_KEY: '' },
     { FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099' },
   ]) assert.throws(() => hostedConfig({ ...valid, ...override }))
+})
+
+test('the hosted controller shuts down cleanly with fixed interview chat', async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-shutdown-'))
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
+  // The unit suite runs before the UI build.
+  const exists = fs.existsSync
+  t.mock.method(fs, 'existsSync', file => String(file).endsWith(path.join('dist', 'index.html')) || exists(file))
+  const host = await listen(0, { config: { dataDir, maxWorkbenches: 2 } })
+  await host.close()
+  assert.equal(host.server.listening, false)
 })
 
 async function fixture(t, upstream, publicSignup = false, maxWorkbenches = 2) {
@@ -188,7 +199,7 @@ test('simultaneous preparations share one reservation per signed-in learner', as
   await Promise.all(store.tasks.values())
 })
 
-test('an invited learner defaults to the studio Gemini model and receives the hourly limit', async t => {
+test('hosted chat bypasses Gemini and retains the hourly limit', async t => {
   const previous = process.env
   process.env = { ...previous, GEMINI_API_KEY: '', ACIS_VERTEX_PROJECT: 'acis-beta',
     ACIS_VERTEX_LOCATION: 'global', ACIS_VERTEX_MODEL: 'gemini-test', ACIS_VERTEX_MAX_OUTPUT_TOKENS: '512',
@@ -226,13 +237,13 @@ test('an invited learner defaults to the studio Gemini model and receives the ho
   const question = { model: 'old-browser-override', message: 'What should I check?', files: ['note.txt'], maxOutputTokens: 99999 }
   const reply = await post(route + '/chat', question)
   assert.equal(reply.status, 200, reply.text)
-  assert.equal(reply.json().content, 'Read the failing assertion.')
+  assert.equal(reply.json().content, 'Let’s keep our focus on the task.')
   for (let i = 1; i < 20; i++) assert.equal((await post(route + '/chat', question)).status, 200)
   const limited = await post(route + '/chat', question)
   assert.equal(limited.status, 429)
   assert.match(limited.json().error, /20 coach requests/)
-  assert.equal(adc.mock.callCount(), 20)
-  assert.equal(generate.mock.callCount(), 20)
+  assert.equal(adc.mock.callCount(), 0)
+  assert.equal(generate.mock.callCount(), 0)
 })
 
 test('Firebase account revocation and session expiry invalidate an existing site session', async t => {

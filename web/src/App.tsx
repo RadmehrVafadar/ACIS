@@ -14,7 +14,6 @@ import {
   LogOut,
   Moon,
   RotateCcw,
-  SlidersHorizontal,
   Signal,
   Sun,
   Unplug,
@@ -29,14 +28,13 @@ import {
   readRoute,
   writeLocal,
 } from './model';
-import type { Attempt, Catalog, CoachSettings, PastAttempt, Route } from './model';
+import type { Attempt, Catalog, PastAttempt, Route } from './model';
 import { Dashboard, Review } from './Overview';
 import { Library } from './Library';
-import { Settings } from './Coach';
 import { Dialog, IconButton, Mark, Spinner, Timer } from './ui';
 
 const Workbench = lazy(() => import('./Workbench'));
-type Modal = 'settings' | 'instructions' | 'reset' | 'reset-data' | 'submit' | { stop: PastAttempt } | null;
+type Modal = 'instructions' | 'reset' | 'reset-data' | 'submit' | { stop: PastAttempt } | null;
 const studioName = 'AI Coding Interview Studio';
 const empty: Catalog = { problems: [], attempts: [], providers: [] };
 export default function App({ account, sleeping }: {
@@ -57,16 +55,6 @@ export default function App({ account, sleeping }: {
     [modal, setModal] = useState<Modal>(null),
     [help, setHelp] = useState(false);
   const [theme, setTheme] = useState(() => readLocal<'dark' | 'light'>('acis-theme', 'dark'));
-  const coachKey = account ? 'acis-hosted-coach' : 'acis-coach';
-  const [preference, setPreference] = useState(() => {
-    const saved = readLocal<(CoachSettings & { models?: Record<string, string> }) | null>(coachKey, null);
-    // Older clients saved the default on startup, even when the learner never chose a provider.
-    const oldDefault = account ? 'openai' : 'codex';
-    if (!saved?.provider || (saved.models && saved.provider === oldDefault && !saved.models[oldDefault])) return null;
-    return { provider: saved.provider };
-  });
-  const available = catalog.providers.filter((p) => p.available);
-  const settings = preference ?? { provider: available.find((p) => p.id === 'gemini')?.id ?? available[0]?.id ?? 'gemini' };
   const pulse = useRef<() => void>(() => {}),
     menu = useRef<HTMLDivElement>(null),
     currentId = useRef(route.id);
@@ -346,10 +334,6 @@ export default function App({ account, sleeping }: {
                   <BookOpen />
                   Test instructions
                 </button>
-                {!sleeping && <button onClick={() => show('settings')}>
-                  <SlidersHorizontal />
-                  Assistant settings
-                </button>}
                 {active && (
                   <>
                     <hr />
@@ -480,11 +464,8 @@ export default function App({ account, sleeping }: {
             key={currentAttempt.id}
             attempt={currentAttempt}
             awaitingRun={awaitingRun}
-            providers={catalog.providers}
-            settings={settings}
             action={action}
             busy={busy}
-            onSettings={() => show('settings')}
             refresh={refresh}
           />
         </Suspense>
@@ -496,18 +477,6 @@ export default function App({ account, sleeping }: {
           onRetry={() => void action('retry')}
           onStop={() => show({ stop: currentAttempt })}
           onSolve={() => navigate(route.id)}
-          onSettings={() => show('settings')}
-        />
-      )}
-      {modal === 'settings' && (
-        <Settings
-          providers={catalog.providers}
-          settings={settings}
-          onChange={(next) => {
-            setPreference(next);
-            writeLocal(coachKey, next);
-          }}
-          onClose={() => setModal(null)}
         />
       )}
       {stopTarget && (

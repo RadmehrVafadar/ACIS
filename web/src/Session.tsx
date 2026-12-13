@@ -164,7 +164,7 @@ export default function Session() {
       <div className="entrance-copy">
         <div className="entrance-brand"><Mark /> ACIS</div>
         <h1>AI Coding<br /><span>Interview Studio</span></h1>
-        <p>Debug a real codebase in your browser. Run tests, ask your AI coach for a hint, and review your fix.</p>
+        <p>Debug a real codebase in your browser. Run tests and review your fix.</p>
         {message && <p role="alert" className="coach-error">{message}</p>}
         {starting ? (
           <p role="status"><Spinner /> Starting the studio…</p>

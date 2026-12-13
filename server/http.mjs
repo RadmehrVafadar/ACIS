@@ -216,7 +216,6 @@ export async function listen(port, sessions, now = Date.now) {
     server.emit('shutdown-workspaces')
     clearInterval(timer)
     await new Promise(resolve => server.close(resolve))
-    for (const c of attempts.requests.values()) c.abort()
     await Promise.allSettled([...attempts.items.values()].map((a) => attempts.stopTests(a)))
     await Promise.allSettled([...attempts.tasks.values(), ...attempts.finalizers.values()])
     await Promise.allSettled(
