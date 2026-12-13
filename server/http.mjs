@@ -79,9 +79,19 @@ export function application(attempts, sessions, gateway) {
       next()
     })
   }
-  app.get('/api/catalog', async (req, res) =>
-    res.json({ problems: catalog(), attempts: await attempts.list(req.ownerUid), providers: providers(Boolean(sessions), attempts.vertex) }),
-  )
+  // Hosted releases restart the controller. Only share validated, learner-facing pack data.
+  // Local authors still see edits immediately. Creating an attempt always revalidates the pack.
+  const briefs = sessions && catalog({ includeBriefs: true })
+  const published = briefs?.map(({ prompt: _prompt, ...problem }) => problem)
+  app.get('/api/catalog', async (req, res) => {
+    const availableWorkbenches = sessions ? await attempts.availableWorkbenches() : undefined
+    res.json({
+      problems: availableWorkbenches === 0 ? briefs : published ?? catalog(),
+      availableWorkbenches,
+      attempts: await attempts.list(req.ownerUid),
+      providers: providers(Boolean(sessions), attempts.vertex),
+    })
+  })
   app.post('/api/attempts', async (req, res) => res.status(201).json({ id: (await attempts.create(req.body || {}, req.ownerUid)).id }))
   app.param('id', async (req, _res, next, id) => {
     try {
@@ -152,10 +162,12 @@ export function application(attempts, sessions, gateway) {
     res.json({ ok: true })
   })
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Unknown API route.' }))
+  app.use('/assets', express.static(path.join(root, 'dist/assets'), { immutable: true, maxAge: '1y' }))
   app.use(express.static(path.join(root, 'dist')))
   app.use((err, _req, res, _next) => {
     const status = err.status || 500
-    if (status >= 500) console.error(err.cause?.message || err.message)
+    if (err.retryAfter) res.set('Retry-After', String(err.retryAfter))
+    else if (status >= 500) console.error(err.cause?.message || err.message)
     res.status(status).json({ error: err.message || 'The request failed.' })
   })
   return app

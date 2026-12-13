@@ -13,7 +13,6 @@ import {
   MessageSquarePlus,
   Paperclip,
   SlidersHorizontal,
-  MessageSquare,
 } from '@keyline-icons/react/duotone';
 import { api, attemptPath, errorMessage } from './model';
 import type { Attempt, CoachSettings, Provider } from './model';
@@ -164,11 +163,17 @@ export function Coach({
       <div className="conversation" ref={scroll}>
         {messages.length === 0 ? (
           <div className="coach-intro">
-            <div className="coach-star">
-              <MessageSquare size={26} />
-            </div>
-            <h2>ChatBot</h2>
-            <p>Ask AI about this problem.</p>
+            <svg className="coach-cat" aria-hidden="true" viewBox="0 0 44 32" shapeRendering="crispEdges">
+              <path fill="#9971ca" d="M8 5h4v2h3v3h3v1h8v-1h3V7h3V5h4v12h2v8h-2v2h-3v2H11v-2H8v-2H6v-8h2z" />
+              <path fill="#dfc6f5" d="M8 4h4v2h3v3h3v1h8V9h3V6h3V4h4v12h2v8h-2v2h-4v1H12v-1H8v-2H6v-8h2z" />
+              <path fill="#fff0db" d="M8 4h4v2h3v3h3v1h8V9h3V6h3V4h2v11h2v8h-3v2H12v-1H9v-2H8v-6h2V9H8z" />
+              <path fill="#ffa4b1" d="M10 8h2v2h2v2h-2v2h-2zM32 8v6h-2v-2h-2v-2h2V8zM10 21h4v2h-4zM29 21h4v2h-4z" />
+              <path className="cat-eyes" fill="#251830" d="M14 16h3v5h-3zM26 16h3v5h-3z" />
+              <path fill="#6c4865" d="M21 20h2v2h-2zM19 22h2v1h-2zM23 22h2v1h-2z" />
+              <path fill="#ffcb85" d="M3 2h1v2h2v1H4v2H3V5H1V4h2zM40 9h1v2h2v1h-2v2h-1v-2h-2v-1h2z" />
+            </svg>
+            <h2>AI coach</h2>
+            <p>Ask for a hint or share a file and the latest test output.</p>
           </div>
         ) : (
           messages.map((msg, i) => (

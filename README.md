@@ -2,10 +2,11 @@
 
 Practice a timed AI-assisted coding interview in a real browser IDE with editable Django code, PostgreSQL, a terminal, and executable tests.
 
-![The practice library with Django exercises and recent interview attempts](docs/images/library.png)
+![The daily challenge and searchable practice library](docs/images/library.png)
 
 ## Features
 
+- A daily challenge shared across time zones, a searchable library and saved attempts.
 - A 60-minute Django REST publishing exercise with three reproducible variants.
 - Django exercises in room scheduling, parcel scan retries, invoice reconciliation, and ticket pagination.
 - The reference publishing exercise in Node.js and MongoDB.
@@ -34,7 +35,8 @@ To open a particular exercise directly, run `npm run mock -- --problem room-book
 
 ## Docs
 
-- [Hosted practice on GCP](docs/hosted-practice.md) covers invite-only Google sign-in, private workbenches and two-user staging verification.
+- [Hosted practice on GCP](docs/hosted-practice.md) covers verified Google sign-in, optional invitations, private workbenches and capacity limits.
+- [Studio wake-up](docs/studio-wake.md) explains how to browse while the VM is off and size the server for a group.
 - [Practice sessions](docs/practice-sessions.md) covers the timer, controls, local state, and review.
 - [Configure the coach](docs/ai-coach.md) covers Codex, OpenAI, Gemini, and model selection.
 - [Author a problem](docs/problem-authoring.md) walks through adding, validating, and launching a Django exercise.

@@ -1,6 +1,6 @@
 # Hosted practice on Compute Engine
 
-One Linux VM serves the studio over HTTPS and runs a separate Docker Compose project for each invited learner's attempt.
+One Linux VM serves the studio over HTTPS and runs a separate Docker Compose project for each learner's attempt.
 Learners open the studio URL and choose **Sign in with Google**.
 
 ## Prepare the VM
@@ -52,6 +52,10 @@ Addresses are case-insensitive and edits take effect on the next protected reque
 An empty file denies everyone.
 Existing workbench streams are checked every five seconds.
 With automatic startup, both services use the same Secret Manager invite list as described in [studio wake-up](studio-wake.md).
+
+To admit any verified Google account, set `ACIS_PUBLIC_SIGNUP=true` in `/etc/acis/studio.env` and restart `acis` between interviews.
+Keep your invite source configured so you can restore invite-only access by removing the flag and restarting `acis`.
+If you use automatic startup, set the same flag on the wake service to open cold starts to the same users.
 
 Install the certificate and key at the paths in the Caddyfile, readable by Caddy.
 Edit its two DNS names and upstream port to match the environment file.
@@ -129,11 +133,11 @@ Deploy between practice sessions because restarting ACIS disconnects learners.
 
 ## Access and capacity
 
-The controller exchanges a recent Firebase Google credential with a verified, invited email for an eight-hour, host-only browser session.
+The controller exchanges a recent Firebase Google credential with a verified email for an eight-hour, host-only browser session.
 Signing out invalidates the session and its workspace grants.
 Restarting the controller requires signing in again.
 Firebase account revocation is rechecked every minute during use.
-Every protected request checks the invite list, with shared secret reads cached for up to five seconds during an existing session. [Firebase session cookies](https://firebase.google.com/docs/auth/admin/manage-cookies)
+In invite-only mode, every protected request checks the invite list, with shared secret reads cached for up to five seconds during an existing session. [Firebase session cookies](https://firebase.google.com/docs/auth/admin/manage-cookies)
 
 The editor, frontend and API each have an HTTPS origin unique to their attempt and service.
 The studio posts a single-use launch ticket into the iframe, and the gateway checks the session, owner and editing tab on HTTP and WebSocket access.
@@ -148,7 +152,17 @@ Each signed-in learner can prepare a workspace only after their previous attempt
 The studio accepts two unfinished attempts by default.
 Setup, grading and failed cleanup continue to occupy both the learner's slot and a studio slot until cleanup succeeds.
 If a learner tries to prepare another workspace, the controller returns HTTP 409 and directs them to **Recent attempts**.
-If other learners occupy all studio slots, the controller returns HTTP 503.
+With no slots left, the library shows the learner-facing briefs and checks availability every ten seconds while visible.
+Each preparation request still checks the limit and ownership, so two learners cannot claim the last slot.
+A request that loses that race returns HTTP 503 with `Retry-After: 10`.
+The controller loads validated catalog descriptions once per release and verifies the pack again on launch.
+
+For a single VM, replace `ACIS_MAX_WORKBENCHES=2` with `ACIS_DEMAND_SCALING=true` to allow eight slots with at least eight logical CPUs and 30 GiB of RAM, and two otherwise.
+An explicit `ACIS_MAX_WORKBENCHES` takes precedence.
+Use this setting with [demand-based startup](studio-wake.md#size-the-vm-at-startup) to keep ordinary boots small.
+For a shared database with multiple controllers, keep the same explicit numeric limit across hosts.
+Persistent disks remain billable while the VM is stopped.
+Check both the Docker filesystem and the learner volume before an event with `df -h /var/lib/docker /srv/acis`.
 
 Learners have 15 minutes from first readiness to select **Begin** or they can choose **Stop** to release the workspace sooner.
 Setup that stalls or fails before reaching readiness also expires 15 minutes after creation.

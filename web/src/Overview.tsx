@@ -1,7 +1,5 @@
-import { NativeSelect } from '@/components/ui/native-select';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -12,253 +10,15 @@ import {
   Clock3,
   Code,
   GitBranch,
-  ListFilter,
-  Search,
-  SlidersHorizontal,
-  ShieldCheck,
   MessageSquare,
-  X,
+  ShieldCheck,
+  SlidersHorizontal,
 } from '@keyline-icons/react/duotone';
-import {
-  Braces,
-  Calculator,
-  CalendarClock,
-  Feather,
-  Layers3,
-  NotebookPen,
-  TruckFast,
-} from '@keyline-icons/react/fill';
 import { canStopAttempt, dateLabel, gradeLabel, runtimeName, statusLabel } from './model';
-import type { Attempt, Catalog, PastAttempt } from './model';
+import type { Attempt } from './model';
 import { Spinner, TestResults, TextMarkdown } from './ui';
+import { ExerciseIcon } from './ExerciseIcon';
 import { LibraryMark } from './LibraryMark';
-
-const covers = {
-  'room-booking': { icon: CalendarClock, topic: 'Scheduling' },
-  'delivery-retries': { icon: TruckFast, topic: 'Event processing' },
-  'invoice-totals': { icon: Calculator, topic: 'Billing' },
-  'ticket-pagination': { icon: Layers3, topic: 'API pagination' },
-  'blog-django': { icon: Feather, topic: 'Publishing' },
-  'blog-node': { icon: NotebookPen, topic: 'Publishing' },
-};
-
-function ExerciseCover({ id }: { id: string }) {
-  const { icon: Icon, topic } = covers[id as keyof typeof covers] || {
-    icon: Braces,
-    topic: 'Debugging',
-  };
-  return (
-    <span className="exercise-cover">
-      <Icon aria-hidden="true" />
-      <span>{topic}</span>
-    </span>
-  );
-}
-
-export function Library({
-  catalog,
-  creating,
-  onCreate,
-  onOpen,
-  onStop,
-}: {
-  catalog: Catalog;
-  creating: boolean;
-  onCreate: (id: string) => void;
-  onOpen: (id: string) => void;
-  onStop: (attempt: PastAttempt) => void;
-}) {
-  const [query, setQuery] = useState('');
-  const [runtime, setRuntime] = useState('');
-  const [allAttempts, setAllAttempts] = useState(false);
-  const catalogList = useRef<HTMLDivElement>(null);
-  const activeAttempt = catalog.attempts.find((attempt) => attempt.status === 'active');
-  const stackNames = new Map(catalog.problems.map((p) => [p.id, runtimeName(p.runtime)]));
-  const runtimes = [...new Set(catalog.problems.map((p) => p.runtime))].sort();
-  const filtered = catalog.problems.filter(
-    (p) =>
-      (!runtime || p.runtime === runtime) &&
-      (p.title + ' ' + p.description + ' ' + runtimeName(p.runtime))
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
-  );
-  const resultIds = filtered.map((p) => p.id).join(' ');
-  useLayoutEffect(() => {
-    const list = catalogList.current;
-    if (!list || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const animation = list.animate(
-      [
-        { opacity: 0.82, transform: 'translateY(18px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 380, easing: 'ease-out' },
-    );
-    return () => animation.cancel();
-  }, [resultIds]);
-  const attempts = allAttempts ? catalog.attempts : catalog.attempts.slice(0, 4);
-  return (
-    <main className="page library">
-      <header className="library-heading">
-        <div>
-          <h1>
-            Practice <span>library</span>
-          </h1>
-          <p>Investigate a bug, test a fix, and compare notes with your AI coach.</p>
-          {activeAttempt && (
-            <div className="resume-actions">
-              <button
-                className="resume-attempt"
-                title={activeAttempt.title}
-                onClick={() => onOpen(activeAttempt.id)}
-              >
-                Resume
-              </button>
-              <Button
-                variant="outline"
-                className="secondary mobile-stop"
-                disabled={creating}
-                onClick={() => onStop(activeAttempt)}
-              >
-                Stop attempt
-              </Button>
-            </div>
-          )}
-        </div>
-      </header>
-      <div className="catalog-panel">
-        <LibraryMark />
-        <section className="daily-panel" aria-labelledby="daily-heading">
-          <h2 id="daily-heading">The Daily</h2>
-          <p className="daily-card">Daily practice is coming soon.</p>
-        </section>
-        <section aria-labelledby="exercises">
-          <h2 id="exercises">Exercises</h2>
-          <div className="catalog-filters">
-            <label className="catalog-search">
-              <Search size={16} />
-              <Input
-                type="search"
-                aria-label="Search exercises"
-                placeholder="Search exercises"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </label>
-            <label className="runtime-filter">
-              <ListFilter size={15} />
-              <NativeSelect
-                aria-label="Filter by stack"
-                value={runtime}
-                onChange={(e) => setRuntime(e.target.value)}
-              >
-                <option value="">All stacks</option>
-                {runtimes.map((r) => (
-                  <option key={r} value={r}>
-                    {runtimeName(r)}
-                  </option>
-                ))}
-              </NativeSelect>
-            </label>
-          </div>
-          <div className="catalog-list" ref={catalogList}>
-            {filtered.map((p, index) => (
-              <button
-                className={'exercise-tile problem-' + p.id + (index === 0 ? ' exercise-featured' : '')}
-                key={p.id}
-                disabled={creating}
-                onClick={() => onCreate(p.id)}
-              >
-                <ExerciseCover id={p.id} />
-                <span className="exercise-copy">
-                  <strong>{p.title}</strong>
-                  <span>{p.description}</span>
-                  <small>
-                    <span>{runtimeName(p.runtime)}</span>
-                    <span>{p.durationMinutes} min</span>
-                  </small>
-                </span>
-                <ArrowRight className="exercise-open" size={18} />
-              </button>
-            ))}
-            {!filtered.length && (
-              <div className="catalog-empty">
-                <p>
-                  {catalog.problems.length
-                    ? 'No exercises match those filters.'
-                    : 'No validated exercises yet.'}
-                </p>
-                {catalog.problems.length > 0 && (
-                  <button
-                    className="link-button"
-                    onClick={() => {
-                      setQuery('');
-                      setRuntime('');
-                    }}
-                  >
-                    Clear filters <X size={13} />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
-      <aside className="recent-panel" aria-labelledby="recent-attempts">
-        <div className="section-title">
-          <h2 id="recent-attempts">Recent attempts</h2>
-        </div>
-        {attempts.length ? (
-          <div className="attempt-list">
-            {attempts.map((a) => (
-              <div className="attempt-row" key={a.id}>
-                <button
-                  className="attempt-entry"
-                  title={`Created ${dateLabel(a.createdAt)}\nReplay seed ${a.seed}`}
-                  onClick={() => onOpen(a.id)}
-                >
-                  <strong>{a.title}</strong>
-                  <span className="attempt-detail">
-                    <span>{stackNames.get(a.problemId) || a.problemId}</span>
-                    <span className={'history-status history-status-' + a.status}>
-                      {statusLabel(a.status)}
-                    </span>
-                  </span>
-                </button>
-                {canStopAttempt(a) && (
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    className="attempt-stop"
-                    aria-label={'Stop attempt for ' + a.title}
-                    disabled={creating}
-                    onClick={() => onStop(a)}
-                  >
-                    Stop
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="history-empty">
-            Open an exercise to start your first attempt. You can return here to resume it or review
-            your results.
-          </p>
-        )}
-        {catalog.attempts.length > 4 && (
-          <button
-            className="link-button history-toggle"
-            onClick={() => setAllAttempts(!allAttempts)}
-          >
-            {allAttempts
-              ? 'Show recent only'
-              : 'View all attempts (' + catalog.attempts.length + ')'}
-          </button>
-        )}
-      </aside>
-    </main>
-  );
-}
 
 function isCleanup(attempt: Attempt) {
   return attempt.completionReason === 'stopped' || attempt.completionReason === 'unstarted';
@@ -325,13 +85,13 @@ export function Dashboard({
     : attempt.status === 'finalizing' ? 'Submission log' : 'Preparation log';
   return (
     <main className="page dashboard">
-      <header className="attempt-intro">
+      <header className="attempt-intro skyline">
         <div className="metadata">
           <span><Code size={16} aria-hidden="true" /> {runtimeName(attempt.runtime)}</span>
           <span><Clock3 size={15} aria-hidden="true" /> {attempt.durationMinutes} min</span>
           <span><GitBranch size={15} aria-hidden="true" /> Seed {attempt.seed}</span>
         </div>
-        <h1>{attempt.title}</h1>
+        <h1><ExerciseIcon id={attempt.problemId} /> {attempt.title}</h1>
         <p>{attempt.description}</p>
       </header>
       <div className="launch-layout">
@@ -342,6 +102,7 @@ export function Dashboard({
           <TextMarkdown text={attempt.prompt.replace(/^# [^\n]+\n+/, '')} />
         </section>
         <aside className="launch-panel">
+          {attempt.status === 'preparing' && <LibraryMark />}
           <div className={'attempt-state state-' + attempt.status}>
             {statusLabel(attempt.status)}
           </div>

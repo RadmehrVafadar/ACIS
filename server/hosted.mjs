@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fault } from './files.mjs'
@@ -29,17 +30,18 @@ export function identityConfig(env) {
   const app = new URL(env.ACIS_APP_ORIGIN || 'about:blank')
   if (app.protocol !== 'https:' || !domain.test(app.hostname) || app.origin !== env.ACIS_APP_ORIGIN)
     throw new Error('Set ACIS_APP_ORIGIN to the canonical HTTPS studio origin.')
+  const publicSignup = env.ACIS_PUBLIC_SIGNUP === 'true'
   const inviteSecret = env.ACIS_INVITES_SECRET
   if (inviteSecret && !/^projects\/[a-z0-9-]+\/secrets\/[a-zA-Z0-9_-]+$/.test(inviteSecret))
     throw new Error('Set ACIS_INVITES_SECRET to projects/PROJECT/secrets/NAME.')
-  if (!inviteSecret && !path.isAbsolute(env.ACIS_ALLOWED_EMAILS_FILE || ''))
+  if (!publicSignup && !inviteSecret && !path.isAbsolute(env.ACIS_ALLOWED_EMAILS_FILE || ''))
     throw new Error('Set ACIS_ALLOWED_EMAILS_FILE to an absolute path or configure ACIS_INVITES_SECRET.')
   const projectId = env.ACIS_FIREBASE_PROJECT_ID
   if (!projectId || !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) || !env.ACIS_FIREBASE_API_KEY)
     throw new Error('Set the Firebase project ID and public web API key.')
   if (env.FIREBASE_AUTH_EMULATOR_HOST)
     throw new Error('Hosted authentication requires the production Firebase verifier.')
-  return { app, invites: env.ACIS_ALLOWED_EMAILS_FILE, inviteSecret,
+  return { app, publicSignup, invites: env.ACIS_ALLOWED_EMAILS_FILE, inviteSecret,
     firebase: { projectId, apiKey: env.ACIS_FIREBASE_API_KEY, authDomain: projectId + '.firebaseapp.com' } }
 }
 
@@ -51,7 +53,8 @@ export function hostedConfig(env = process.env) {
       parent(workspaceDomain) !== parent(identity.app.hostname) || !parent(workspaceDomain).includes('.'))
     throw new Error('ACIS_WORKSPACE_DOMAIN and the studio must be distinct sibling DNS names on your site.')
   if (!path.isAbsolute(env.ACIS_DATA_DIR || '')) throw new Error('Set ACIS_DATA_DIR to an absolute persistent path.')
-  const maxWorkbenches = Number(env.ACIS_MAX_WORKBENCHES ?? 2)
+  const largeHost = env.ACIS_DEMAND_SCALING === 'true' && os.availableParallelism() >= 8 && os.totalmem() >= 30 * 1024 ** 3
+  const maxWorkbenches = Number(env.ACIS_MAX_WORKBENCHES ?? (largeHost ? 8 : 2))
   if (!Number.isSafeInteger(maxWorkbenches) || maxWorkbenches < 1)
     throw new Error('ACIS_MAX_WORKBENCHES must be a positive integer.')
   return { ...identity, workspaceDomain, maxWorkbenches,
@@ -59,7 +62,7 @@ export function hostedConfig(env = process.env) {
 }
 
 export async function firebaseSessions(config = hostedConfig()) {
-  if (!config.inviteSecret) await fs.access(config.invites)
+  if (!config.publicSignup && !config.inviteSecret) await fs.access(config.invites)
   const { initializeApp, applicationDefault } = await import('firebase-admin/app')
   const { getAuth } = await import('firebase-admin/auth')
   const app = initializeApp({ projectId: config.firebase.projectId, credential: applicationDefault() })
@@ -91,9 +94,11 @@ export class HostedSessions {
     if (typeof claims.uid !== 'string' || !claims.uid || claims.email_verified !== true || typeof claims.email !== 'string' ||
         claims.firebase?.sign_in_provider !== 'google.com') throw fault('Use a verified Google account.', 403)
     const email = claims.email.trim().toLowerCase()
+    if (!email) throw fault('Use a verified Google account.', 403)
+    if (this.config.publicSignup) return { uid: claims.uid, email }
     const invites = await this.invitations(fresh)
       .catch(() => { throw fault('The invite list is unavailable. Try again later.', 503) })
-    if (!email || !invites.split(/\r?\n/).some(line => line.trim().toLowerCase() === email))
+    if (!invites.split(/\r?\n/).some(line => line.trim().toLowerCase() === email))
       throw fault('This Google account is not on the studio invite list.', 403)
     return { uid: claims.uid, email }
   }

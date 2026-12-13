@@ -9,12 +9,13 @@ import tls from 'node:tls'
 import { savedAttempts } from '../server/attempts.mjs'
 import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
 import { listen } from '../server/http.mjs'
+import { catalog } from '../server/packs.mjs'
 import { wakeApplication } from '../server/wake.mjs'
 import { studioMachine } from '../server/studio-machine.mjs'
 import * as runtime from '../server/runtime.mjs'
 import { testDatabase } from '../test/support/postgres.mjs'
 
-export async function startHostedFixture(now = Date.now, { sleeping = false } = {}) {
+export async function startHostedFixture(now = Date.now, { sleeping = false, coldLibrary = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-hosted-browser-'))
   const invites = path.join(dir, 'invites')
   fs.writeFileSync(invites, 'alice@example.test\nbob@example.test\n')
@@ -70,7 +71,7 @@ export async function startHostedFixture(now = Date.now, { sleeping = false } = 
       })
       gateway = http.createServer(wakeApplication({
         config: { ...config, ip: '127.0.0.1' }, sessions: new HostedSessions(config, auth),
-        start: startVm,
+        start: startVm, problems: coldLibrary ? catalog() : [],
         connect: options => https.request({ ...options, port: originServer.address().port, ca: certificate.cert }),
       }))
     } else host = await start()

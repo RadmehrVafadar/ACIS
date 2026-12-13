@@ -440,7 +440,7 @@ test('a damaged layout falls back to usable panes at the desktop breakpoint', as
   await expect(page.getByLabel('Workspace view')).toHaveValue('output');
 });
 
-test('the catalog animates a filter change that keeps the same featured exercise', async ({
+test('the catalog animates a filter change unless motion is reduced', async ({
   page,
   context,
 }) => {
@@ -469,7 +469,7 @@ test('the catalog animates a filter change that keeps the same featured exercise
   }
 });
 
-test('a newly featured exercise switches colors immediately and dims when selected', async ({
+test('a filtered exercise keeps a stable background and dims when selected', async ({
   page,
   context,
 }) => {
@@ -749,6 +749,24 @@ test('the expired review centers the shield in its tile', async ({ page, context
   }
 });
 
+test('the preparation mark rotates, pauses and respects reduced motion', async ({ page, context }) => {
+  const { attempt } = await routeWorkbench(context);
+  attempt.status = 'preparing';
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(origin + '/?attempt=test-attempt');
+  const logo = page.getByRole('img', { name: 'AI Coding Interview Studio' });
+  const box = await logo.boundingBox();
+  expect(box!.width / box!.height).toBeCloseTo(4 / 3);
+  const firstFrame = await logo.textContent();
+  await expect.poll(() => logo.textContent()).not.toBe(firstFrame);
+  const pause = page.getByRole('button', { name: 'Pause logo rotation' });
+  await pause.click();
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(pause).toBeHidden();
+  await expect(logo).toBeVisible();
+});
+
 test('the dashboard groups the seed with the stack and duration and offers compact assistant settings', async ({ page, context }) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'active';
@@ -774,8 +792,8 @@ test('a new chat invites a question without suggesting prompts', async ({ page, 
   await page.goto(origin + '/?attempt=test-attempt');
   const intro = page.locator('.coach-intro');
   await expect(intro).toBeVisible();
-  expect(await intro.getByRole('heading').innerText()).toBe('ChatBot');
-  await expect(intro.getByText('Ask AI about this problem.')).toBeVisible();
+  await expect(intro.getByRole('heading')).toHaveText('AI coach');
+  await expect(intro.getByText('Ask for a hint or share a file and the latest test output.')).toBeVisible();
   await expect(intro.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message the AI assistant' })).toBeEditable();
 });

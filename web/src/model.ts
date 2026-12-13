@@ -6,6 +6,7 @@ export interface Problem {
   description: string;
   runtime: string;
   durationMinutes: number;
+  prompt?: string;
 }
 export interface Provider {
   id: ProviderId;
@@ -73,6 +74,7 @@ export interface Catalog {
   problems: Problem[];
   attempts: PastAttempt[];
   providers: Provider[];
+  availableWorkbenches?: number;
 }
 export interface CoachSettings {
   provider: ProviderId;

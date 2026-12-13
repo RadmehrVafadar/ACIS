@@ -102,6 +102,28 @@ test('studio keeps its URL while cold and only a fresh invited Google sign-in ca
   assert.equal(starts.mock.callCount(), 1)
 })
 
+test('public signup lets an uninvited verified Google account wake the VM', async t => {
+  const config = wakeConfig({ ...env, ACIS_INVITES_SECRET: undefined, ACIS_PUBLIC_SIGNUP: 'true' })
+  const sessions = new HostedSessions(config, {
+    verifyIdToken: async id => ({ uid: id, email: 'visitor@example.test', email_verified: id === 'verified',
+      firebase: { sign_in_provider: 'google.com' }, auth_time: Date.now() / 1000 }),
+  })
+  const start = t.mock.fn(async () => {})
+  const port = await listen(t, wakeApplication({ config, sessions, start }))
+  const wake = idToken => new Promise((resolve, reject) => {
+    const req = http.request({ hostname: '127.0.0.1', port, path: '/api/wake', method: 'POST',
+      headers: { host: config.app.host, origin, 'content-type': 'application/json' } }, res => {
+      res.resume()
+      res.once('end', () => resolve(res.statusCode))
+    })
+    req.on('error', reject).end(JSON.stringify({ idToken }))
+  })
+  assert.equal(await wake('unverified'), 403)
+  assert.equal(start.mock.callCount(), 0)
+  assert.equal(await wake('verified'), 202)
+  assert.equal(start.mock.callCount(), 1)
+})
+
 test('concurrent visitors and Cloud Run replicas share one start operation per stopped boot', async () => {
   const config = wakeConfig(env)
   let status = 'TERMINATED', lastStopTimestamp = '2026-01-01T01:00:00Z'
@@ -127,6 +149,54 @@ test('concurrent visitors and Cloud Run replicas share one start operation per s
   assert.notEqual(starts[2], starts[0])
   status = 'SUSPENDED'
   await assert.rejects(start(), /SUSPENDED/)
+})
+
+test('only three distinct workspace requests on a stopped boot select eight seats and quiet boots return to two', async () => {
+  let status = 'TERMINATED', machineType = 'e2-medium', generation = 1
+  const changes = [], boots = []
+  const config = wakeConfig({ ...env, ACIS_DEMAND_SCALING: 'true' })
+  const start = studioMachine(config, async (url, options) => {
+    if (options.method !== 'POST') return Response.json({ status, id: '1', lastStopTimestamp: String(generation),
+      machineType: 'https://compute.googleapis.com/compute/v1/projects/acis-beta/zones/us-central1-a/machineTypes/' + machineType })
+    assert.equal(status, 'TERMINATED')
+    if (url.includes('/setMachineType')) {
+      assert.equal(options.headers['content-type'], 'application/json')
+      const next = JSON.parse(options.body).machineType
+      assert.match(next, /^zones\/us-central1-a\/machineTypes\/e2-(standard-8|medium)$/)
+      changes.push(machineType = next.split('/').at(-1))
+    } else {
+      assert.match(url, /\/start\?requestId=/)
+      boots.push(machineType)
+      status = 'STAGING'
+    }
+    return Response.json({ status: 'DONE' })
+  }, async () => {})
+  await Promise.all([start('alice'), start('alice'), start('bob'), start()])
+  assert.deepEqual(changes, [])
+  assert.deepEqual(boots, ['e2-medium'])
+  status = 'RUNNING'
+  await Promise.all(['alice', 'bob', 'cindy'].map(start))
+  assert.deepEqual(changes, [])
+  status = 'TERMINATED'
+  generation++
+  await Promise.all(['alice', 'bob', 'cindy', 'cindy'].map(start))
+  assert.deepEqual(changes, ['e2-standard-8'])
+  status = 'TERMINATED'
+  generation++
+  await start()
+  assert.deepEqual(boots, ['e2-medium', 'e2-standard-8', 'e2-medium'])
+})
+
+test('a failed return to the small VM never starts the larger one', async () => {
+  const config = wakeConfig({ ...env, ACIS_DEMAND_SCALING: 'true' })
+  let starts = 0
+  const start = studioMachine(config, async (url, options) => {
+    if (url.includes('/setMachineType')) return new Response(null, { status: 403 })
+    if (options.method === 'POST') starts++
+    return Response.json({ status: 'TERMINATED', id: '2', machineType: 'zones/us-central1-a/machineTypes/e2-standard-8' })
+  }, async () => {})
+  await assert.rejects(start('alice'), /resize/)
+  assert.equal(starts, 0)
 })
 
 test('failed Compute Engine calls can be retried without leaving a pending start', async () => {

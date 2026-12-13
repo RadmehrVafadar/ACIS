@@ -7,6 +7,7 @@ import {
   CircleAlert,
   CircleQuestion,
   Database,
+  History,
   Keyboard,
   LibraryBig,
   Lock,
@@ -29,7 +30,8 @@ import {
   writeLocal,
 } from './model';
 import type { Attempt, Catalog, CoachSettings, PastAttempt, Route } from './model';
-import { Dashboard, Library, Review } from './Overview';
+import { Dashboard, Review } from './Overview';
+import { Library } from './Library';
 import { Settings } from './Coach';
 import { Dialog, IconButton, Mark, Spinner, Timer } from './ui';
 
@@ -37,10 +39,13 @@ const Workbench = lazy(() => import('./Workbench'));
 type Modal = 'settings' | 'instructions' | 'reset' | 'reset-data' | 'submit' | { stop: PastAttempt } | null;
 const studioName = 'AI Coding Interview Studio';
 const empty: Catalog = { problems: [], attempts: [], providers: [] };
-export default function App({ account }: { account?: { email: string; onSignOut: () => void } }) {
+export default function App({ account, sleeping }: {
+  account?: { email: string; onSignOut: () => void };
+  sleeping?: { problems: Catalog['problems']; start: (problemId?: string, seed?: string) => void };
+}) {
   const [route, setRoute] = useState<Route>(readRoute),
-    [catalog, setCatalog] = useState<Catalog>(empty),
-    [loaded, setLoaded] = useState(false);
+    [catalog, setCatalog] = useState<Catalog>(() => sleeping ? { ...empty, problems: sleeping.problems } : empty),
+    [loaded, setLoaded] = useState(Boolean(sleeping));
   const [attempt, setAttempt] = useState<Attempt | null>(null),
     [lease, setLease] = useState<'unknown' | 'held' | 'blocked'>('unknown'),
     [pending, setPending] = useState(0);
@@ -78,21 +83,37 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     setHelp(false);
     setError('');
   }, []);
+  const catalogRequest = useRef<AbortController | null>(null);
   const loadCatalog = useCallback(async () => {
+    catalogRequest.current?.abort();
+    const request = new AbortController();
+    catalogRequest.current = request;
     try {
-      const next = await api<Catalog>('catalog');
+      const next = await api<Catalog>('catalog', 'GET', undefined, request.signal);
+      if (request.signal.aborted) return;
       setCatalog(next);
       setLoaded(true);
       if (!currentId.current) setConnectionError('');
     } catch (e) {
-      if (!currentId.current) setConnectionError(errorMessage(e));
+      if (!request.signal.aborted && !currentId.current) setConnectionError(errorMessage(e));
+    } finally {
+      if (catalogRequest.current === request) catalogRequest.current = null;
     }
   }, []);
   useEffect(() => {
+    if (sleeping) return;
     void loadCatalog();
-    const interval = window.setInterval(() => void loadCatalog(), 10000);
-    return () => clearInterval(interval);
-  }, [loadCatalog, route.id]);
+    function refreshLibrary() {
+      if (!document.hidden && !catalogRequest.current) void loadCatalog();
+    }
+    const interval = route.id ? undefined : window.setInterval(refreshLibrary, 10000);
+    if (!route.id) document.addEventListener('visibilitychange', refreshLibrary);
+    return () => {
+      catalogRequest.current?.abort();
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshLibrary);
+    };
+  }, [loadCatalog, route.id, sleeping]);
   useEffect(() => {
     const update = () => {
       const next = readRoute();
@@ -200,8 +221,8 @@ export default function App({ account }: { account?: { email: string; onSignOut:
     try {
       const response = await api<{ id: string }>('attempts', 'POST', { problemId, seed });
       navigate(response.id);
-      void loadCatalog();
     } catch (e) {
+      if (e instanceof HttpError && (e.status === 409 || e.status === 503)) void loadCatalog();
       setError(errorMessage(e));
     } finally {
       setPending((n) => n - 1);
@@ -254,7 +275,7 @@ export default function App({ account }: { account?: { email: string; onSignOut:
   return (
     <div className={'app ' + (inEditor ? 'in-workbench' : '')}>
       <Bar className={route.id ? 'topbar' : 'library-tools'}>
-        {route.id && (
+        {route.id ? (
           <button
             className="brand"
             aria-label={studioName + ' - Practice library'}
@@ -263,6 +284,12 @@ export default function App({ account }: { account?: { email: string; onSignOut:
             <Mark />
             <span>{studioName}</span>
           </button>
+        ) : (
+          <div className="brand">
+            <Mark />
+            <span>{studioName}</span>
+            <strong>ACIS</strong>
+          </div>
         )}
         {currentAttempt && !inEditor && !currentAttempt.completionReason && currentAttempt.status !== 'review' && (
           <Timer
@@ -271,14 +298,32 @@ export default function App({ account }: { account?: { email: string; onSignOut:
           />
         )}
         <div className="top-actions" role="group" aria-label="Studio controls">
-          {!inEditor && (
+          {sleeping ? (
+            <button className="history-link" aria-label="Recent attempts" onClick={() => sleeping.start()}>
+              <History size={17} /><span>Recent attempts</span>
+            </button>
+          ) : !route.id && (
+            <a href="#history" className="history-link" aria-label="Recent attempts">
+              <History size={17} /><span>Recent attempts</span>
+            </a>
+          )}
+          {!inEditor && !sleeping && (
             <span
-              role="img"
+              role={route.id ? 'img' : 'status'}
               className={'connection ' + (connectionError ? 'offline' : '')}
               title={connectionError ? 'Reconnecting to the runtime' : 'Connected to the runtime'}
-              aria-label={connectionError ? 'Disconnected' : 'Connected'}
+              aria-label={route.id ? (connectionError ? 'Disconnected' : 'Connected') : undefined}
             >
-              <Signal size={16} />
+              {route.id ? <Signal size={16} /> : (
+                <>
+                  <span className="status-dot" />
+                  <span>{connectionError ? 'Offline' : !loaded ? 'Connecting' :
+                    catalog.availableWorkbenches === undefined ? 'Connected' :
+                    catalog.availableWorkbenches === 0 ? 'Studio full' :
+                    catalog.availableWorkbenches === 1 ? '1 workspace free' :
+                    catalog.availableWorkbenches + ' workspaces free'}</span>
+                </>
+              )}
             </span>
           )}
           <IconButton
@@ -301,10 +346,10 @@ export default function App({ account }: { account?: { email: string; onSignOut:
                   <BookOpen />
                   Test instructions
                 </button>
-                <button onClick={() => show('settings')}>
+                {!sleeping && <button onClick={() => show('settings')}>
                   <SlidersHorizontal />
                   Assistant settings
-                </button>
+                </button>}
                 {active && (
                   <>
                     <hr />
@@ -385,7 +430,8 @@ export default function App({ account }: { account?: { email: string; onSignOut:
           <Library
             catalog={catalog}
             creating={busy}
-            onCreate={(id) => void create(id)}
+            showHistory={!sleeping}
+            onCreate={sleeping?.start ?? create}
             onOpen={(id) => navigate(id)}
             onStop={(target) => show({ stop: target })}
           />
