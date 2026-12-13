@@ -24,7 +24,9 @@ The challenge changes at midnight UTC and uses the replay seed `daily-YYYY-MM-DD
 Choosing a card in **Practice library** cycles through that pack's variants instead.
 Search by exercise, topic or stack, or use **All stacks** to narrow the list.
 If the hosted studio is asleep, you can sign in and browse before choosing an exercise or opening **Recent attempts** to start the server.
+The workspace preparation screen opens in a separate Studio window.
 Google may ask you to sign in again after a longer pause.
+If you open a bookmark, need to sign in again, or the browser blocks the window, choose **Open Studio** when it becomes available.
 
 When all workspaces are busy, select **Read brief** or any exercise card to read the question.
 The visible library checks for openings every ten seconds.

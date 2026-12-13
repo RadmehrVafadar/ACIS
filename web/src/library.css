@@ -108,6 +108,20 @@
   font-size: 14px;
 }
 
+.studio-startup {
+  min-height: 100svh;
+  padding: 24px;
+}
+.studio-startup h1 {
+  font-size: clamp(28px, 6vw, 44px);
+  line-height: 1.1;
+}
+.studio-startup [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* The library and its navigation share a single left edge. */
 .library-tools,
 .page.library {

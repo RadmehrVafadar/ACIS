@@ -96,3 +96,50 @@ test('the loopback library opens without a Google account', async ({ page }) => 
   await expect(page.getByRole('button', { name: 'Test instructions' })).toBeVisible();
   await expect(page.getByRole('button', { name: /sign out/i })).toHaveCount(0);
 });
+
+test('a sleeping studio prepares the selected workspace in a separate window', async ({ context, page, request }, info) => {
+  const { problems } = await (await request.get('/api/catalog')).json();
+  let awake = false;
+  let signedIn = false;
+  const selections: string[] = [];
+  await context.route('**/assets/google-identity-*.js', route => route.fulfill({
+    contentType: 'application/javascript', body: "export default () => async () => 'learner';",
+  }));
+  await context.route('**/api/session', route => {
+    if (route.request().method() === 'POST') {
+      signedIn = true;
+      return route.fulfill({ json: user });
+    }
+    return route.fulfill({ json: { hosted: true, firebase, user: signedIn ? user : null, offline: !awake, coldLibrary: true } });
+  });
+  await context.route('**/api/wake', route => {
+    const { browse, problemId } = route.request().postDataJSON();
+    if (browse) return route.fulfill({ json: { problems, email: user.email } });
+    selections.push(problemId);
+    return route.fulfill({ status: 202, json: { starting: true } });
+  });
+  await context.route('**/api/health', route => awake
+    ? route.fulfill({ json: { app: 'acis' } })
+    : route.fulfill({ status: 503, json: { error: 'Studio is asleep.' } }));
+  await context.route('**/api/attempts', route => route.fulfill({ json: { id: 'invoice-attempt' } }));
+
+  await page.goto('/');
+  await page.getByRole('button', { name: signIn }).click();
+  const popup = page.waitForEvent('popup', { timeout: 5000 });
+  await page.getByRole('button', { name: /Invoice Reconciliation/ }).click();
+  const workspace = await popup;
+  await expect(workspace.getByRole('heading', { name: 'Preparing your workspace' })).toBeVisible();
+  await expect(workspace.getByRole('button', { name: signIn })).toHaveCount(0);
+  await expect.poll(() => selections).toEqual(['invoice-totals']);
+  for (const width of [1440, 390]) {
+    await workspace.setViewportSize({ width, height: 844 });
+    await expect(workspace.getByRole('status')).toBeInViewport({ ratio: 1 });
+    expect(await workspace.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    await workspace.screenshot({ path: info.outputPath('workspace-opening-' + width + '.png') });
+  }
+
+  awake = true;
+  await expect(workspace).toHaveURL(/\?attempt=invoice-attempt$/);
+  await expect(page).toHaveURL('/');
+  await expect(page.getByRole('heading', { name: 'Practice library' })).toBeVisible();
+});

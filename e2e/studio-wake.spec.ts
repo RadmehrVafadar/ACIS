@@ -5,7 +5,7 @@ test.use({
   launchOptions: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.acis.test 127.0.0.1'] },
 })
 
-test('signing in and filtering the cold library costs no VM boot until a learner selects a workspace', async ({ page }) => {
+test('signing in and filtering the cold library costs no VM boot until a learner opens a workspace window', async ({ context, page }) => {
   const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)
   const studio = await startHostedFixture(Date.now, { sleeping: true, coldLibrary: true })
   try {
@@ -22,19 +22,24 @@ test('signing in and filtering the cold library costs no VM boot until a learner
     await expect(page.getByRole('heading', { name: 'Recent attempts' })).toHaveCount(0)
     expect(studio.wakeRequests).toBe(0)
     const selection = page.waitForRequest(request => request.url().endsWith('/api/wake'))
-    await page.getByRole('button', { name: /Invoice Reconciliation/ }).click()
+    const [workspace] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('button', { name: /Invoice Reconciliation/ }).click(),
+    ])
     expect((await selection).postDataJSON().problemId).toBe('invoice-totals')
-    await expect(page.getByRole('status')).toContainText('Starting the studio')
+    await expect(workspace.getByRole('status')).toContainText('Starting the studio')
+    await expect(workspace.getByRole('heading', { name: 'Preparing your workspace' })).toBeVisible()
     await expect.poll(() => studio.wakeRequests).toBe(1)
     await studio.restart()
-    await expect(page).toHaveURL(/\?attempt=/, { timeout: 30000 })
-    await expect(page.getByRole('heading', { name: 'Invoice Reconciliation' }).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 180000 })
+    await expect(workspace).toHaveURL(/\?attempt=/, { timeout: 30000 })
+    await expect(workspace.getByRole('heading', { name: 'Invoice Reconciliation' }).first()).toBeVisible()
+    await expect(workspace.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 180000 })
+    await expect(page.getByRole('heading', { name: 'Practice library' })).toBeVisible()
     expect(studio.wakeRequests).toBe(1)
-  } finally { await page.close(); await studio.close() }
+  } finally { await context.close(); await studio.close() }
 })
 
-test('an invited visitor wakes the studio and returns to their bookmark after one Google sign-in', async ({ page }, info) => {
+test('an invited visitor wakes the studio and opens their bookmark in a new window after one Google sign-in', async ({ context, page }, info) => {
   test.setTimeout(60000)
   const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)
   const hosted = await startHostedFixture(Date.now, { sleeping: true })
@@ -69,10 +74,14 @@ test('an invited visitor wakes the studio and returns to their bookmark after on
     expect(hosted.wakeRequests).toBe(1)
     // Compute Engine has accepted the start. Only a healthy controller can complete the login.
     await hosted.restart()
-    await expect(page.getByRole('heading', { name: 'Practice library' })).toBeVisible()
+    const openStudio = page.getByRole('link', { name: 'Open Studio' })
+    await expect(openStudio).toBeVisible()
+    const [workspace] = await Promise.all([page.waitForEvent('popup'), openStudio.click()])
+    await expect(workspace.getByRole('heading', { name: 'Practice library' })).toBeVisible()
+    await expect(workspace).toHaveURL(bookmark)
     await expect(page).toHaveURL(bookmark)
-    await page.reload()
-    await expect(page.getByRole('heading', { name: 'Practice library' })).toBeVisible()
+    await workspace.reload()
+    await expect(workspace.getByRole('heading', { name: 'Practice library' })).toBeVisible()
     expect(hosted.wakeRequests).toBe(1)
-  } finally { await page.close(); await hosted.close() }
+  } finally { await context.close(); await hosted.close() }
 })
