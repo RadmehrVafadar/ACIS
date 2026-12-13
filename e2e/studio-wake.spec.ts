@@ -5,6 +5,35 @@ test.use({
   launchOptions: { args: ['--no-proxy-server', '--host-resolver-rules=MAP *.acis.test 127.0.0.1'] },
 })
 
+test('signing in and filtering the cold library costs no VM boot until a learner selects a workspace', async ({ page }) => {
+  const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)
+  const studio = await startHostedFixture(Date.now, { sleeping: true, coldLibrary: true })
+  try {
+    await page.route('**/assets/google-identity-*.js', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: "export default () => async () => 'alice';",
+    }))
+    await page.goto(studio.origin)
+    await page.getByRole('button', { name: 'Sign in with Google' }).click()
+    const search = page.getByRole('searchbox')
+    await search.fill('billing')
+    await expect(page.locator('.exercise-tile')).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Recent attempts' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Recent attempts' })).toHaveCount(0)
+    expect(studio.wakeRequests).toBe(0)
+    const selection = page.waitForRequest(request => request.url().endsWith('/api/wake'))
+    await page.getByRole('button', { name: /Invoice Reconciliation/ }).click()
+    expect((await selection).postDataJSON().problemId).toBe('invoice-totals')
+    await expect(page.getByRole('status')).toContainText('Starting the studio')
+    await expect.poll(() => studio.wakeRequests).toBe(1)
+    await studio.restart()
+    await expect(page).toHaveURL(/\?attempt=/, { timeout: 30000 })
+    await expect(page.getByRole('heading', { name: 'Invoice Reconciliation' }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Begin', exact: true })).toBeEnabled({ timeout: 180000 })
+    expect(studio.wakeRequests).toBe(1)
+  } finally { await page.close(); await studio.close() }
+})
+
 test('an invited visitor wakes the studio and returns to their bookmark after one Google sign-in', async ({ page }, info) => {
   test.setTimeout(60000)
   const { startHostedFixture } = await import(new URL('./hosted-fixture.mjs', import.meta.url).href)

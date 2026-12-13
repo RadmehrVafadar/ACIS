@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import { hostname } from 'node:os'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { Attempts, attemptSummary, savedAttempts } from './attempts.mjs'
+import { Attempts, attemptSummary, savedAttempts, studioFull } from './attempts.mjs'
 import { data, fault, mkdir, writeJson } from './files.mjs'
 import { loadPublishedPack } from './packs.mjs'
 
@@ -179,8 +179,7 @@ class DatabaseAttempts extends Attempts {
       const counts = await client.query(`SELECT
         (SELECT count(*) FROM acis_attempts WHERE ${unfinished}) AS occupied,
         (SELECT count(*) FROM acis_attempts WHERE owner_uid = $1 AND summary->>'problemId' = $2) AS played`, [owner, problemId])
-      if (Number(counts.rows[0].occupied) >= this.maxWorkbenches)
-        throw fault('All workbenches are in use. Try again when a workspace is free.', 503)
+      if (Number(counts.rows[0].occupied) >= this.maxWorkbenches) throw studioFull()
       const a = this.newAttempt(pack, seed ?? counts.rows[0].played, owner)
       a.initializing = true
       await writeRecord(client, this.workerId, snapshot(a))
@@ -201,6 +200,13 @@ class DatabaseAttempts extends Attempts {
     this.prepare(attempt, pack)
     await this.flush()
     return attempt
+  }
+
+  async availableWorkbenches() {
+    await this.flush()
+    const { rows } = await this.runQuery(client => client.query(
+      `SELECT count(*) AS occupied FROM acis_attempts WHERE ${unfinished}`))
+    return Math.max(0, this.maxWorkbenches - Number(rows[0].occupied))
   }
 
   async list(ownerUid) {

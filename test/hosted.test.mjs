@@ -38,10 +38,20 @@ function request(port, host, url, { method = 'GET', cookie, origin, body, form, 
 const host = 'studio.example.test'
 const origin = 'https://' + host
 
-test('hosted configuration requires HTTPS, sibling workspace origins and persistent paths', () => {
+test('hosted configuration requires HTTPS, sibling workspace origins and persistent paths', t => {
   const valid = { ACIS_APP_ORIGIN: origin, ACIS_WORKSPACE_DOMAIN: 'work.example.test',
     ACIS_DATA_DIR: os.tmpdir(), ACIS_ALLOWED_EMAILS_FILE: path.join(os.tmpdir(), 'invites'),
     ACIS_FIREBASE_PROJECT_ID: 'acis-beta', ACIS_FIREBASE_API_KEY: 'public-web-key' }
+  assert.equal(hostedConfig(valid).maxWorkbenches, 2)
+  const capacity = () => hostedConfig({ ...valid, ACIS_DEMAND_SCALING: 'true' }).maxWorkbenches
+  const cpus = t.mock.method(os, 'availableParallelism', () => 2)
+  const memory = t.mock.method(os, 'totalmem', () => 4 * 1024 ** 3)
+  assert.equal(capacity(), 2)
+  cpus.mock.mockImplementation(() => 8)
+  assert.equal(capacity(), 2)
+  memory.mock.mockImplementation(() => 31 * 1024 ** 3)
+  assert.equal(capacity(), 8)
+  assert.equal(hostedConfig({ ...valid, ACIS_DEMAND_SCALING: 'true', ACIS_MAX_WORKBENCHES: '2' }).maxWorkbenches, 2)
   assert.equal(hostedConfig(valid).maxWorkbenches, 2)
   for (const override of [
     { ACIS_APP_ORIGIN: 'http://' + host }, { ACIS_WORKSPACE_DOMAIN: host },
@@ -51,13 +61,14 @@ test('hosted configuration requires HTTPS, sibling workspace origins and persist
   ]) assert.throws(() => hostedConfig({ ...valid, ...override }))
 })
 
-async function fixture(t, upstream) {
+async function fixture(t, upstream, publicSignup = false, maxWorkbenches = 2) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-hosted-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const invites = path.join(dir, 'invites')
   fs.writeFileSync(invites, 'Alice@EXAMPLE.test\nbob@example.test\n')
   const config = hostedConfig({ ACIS_APP_ORIGIN: origin, ACIS_WORKSPACE_DOMAIN: 'work.example.test',
-    ACIS_DATA_DIR: dir, ACIS_ALLOWED_EMAILS_FILE: invites, ACIS_FIREBASE_PROJECT_ID: 'acis-beta',
+    ACIS_DATA_DIR: dir, ACIS_FIREBASE_PROJECT_ID: 'acis-beta',
+    ...(publicSignup ? { ACIS_PUBLIC_SIGNUP: 'true' } : { ACIS_ALLOWED_EMAILS_FILE: invites }),
     ACIS_FIREBASE_API_KEY: 'public-web-key' })
   const claims = (uid) => ({ uid, email: uid + '@example.test', email_verified: uid !== 'unverified',
     auth_time: Math.floor(Date.now() / 1000) - (uid === 'stale' ? 3600 : 0),
@@ -75,7 +86,7 @@ async function fixture(t, upstream) {
     prepare: async () => ({ key: 'a'.repeat(48), editorUrl: upstream + '/' + 'a'.repeat(48) + '/?folder=/workspace',
       previews: [{ port: 8000, label: 'Blog', url: upstream + '/' }, { port: 8080, label: 'API', url: upstream + '/api/' }] }),
     startApp: async () => {}, saveEditors: async () => {}, dispose: async () => {},
-  }, { hosted: true, maxWorkbenches: 2, dir: path.join(dir, 'attempts') })
+  }, { hosted: true, maxWorkbenches, dir: path.join(dir, 'attempts') })
   const server = controllerServer(store, sessions)
   const port = await start(t, server)
   const site = (url, opts = {}) => request(port, host, url, opts)
@@ -119,6 +130,47 @@ test('hosted API accepts only invited Google sessions and scopes every attempt r
   assert.equal((await site('/api/attempts/' + id, { cookie: alice })).status, 403)
   assert.equal((await site('/api/session', { method: 'DELETE', origin, cookie: bob })).status, 200)
   assert.equal((await site('/api/catalog', { cookie: bob })).status, 401)
+})
+
+test('public signup opens the hosted catalog to verified Google accounts', async t => {
+  const { site, login } = await fixture(t, 'http://127.0.0.1:9000', true)
+  assert.equal((await site('/api/catalog')).status, 401)
+  for (const idToken of ['unverified', 'password', 'stale', 'invalid']) {
+    const res = await site('/api/session', { method: 'POST', origin, body: { idToken } })
+    assert.ok([401, 403].includes(res.status), idToken)
+  }
+  const cookie = await login('uninvited')
+  assert.equal((await site('/api/catalog', { cookie })).status, 200)
+})
+
+for (const seats of [2, 8]) test(`a launch burst shares the library but keeps ${seats} reservations private`, async t => {
+  const { site, login, store } = await fixture(t, 'http://127.0.0.1:9000', true, seats)
+  const cookies = await Promise.all(Array.from({ length: 100 }, (_, i) => login('visitor' + i)))
+  const browse = cookie => site('/api/catalog', { cookie })
+  assert.equal((await browse(cookies[0])).json().availableWorkbenches, seats)
+  const create = cookie => site('/api/attempts', { method: 'POST', origin, cookie, body: {} })
+  const results = await Promise.all(cookies.slice(0, 12).map(create))
+  assert.equal(results.filter(r => r.status === 201).length, seats)
+  assert.equal(results.filter(r => r.status === 503 && r.headers['retry-after'] === '10').length, 12 - seats)
+  await Promise.all(store.tasks.values())
+  const read = t.mock.method(fs, 'readFileSync')
+  const started = performance.now()
+  const responses = await Promise.all(cookies.map(browse))
+  t.diagnostic(`100 concurrent signed-in catalog requests completed in ${Math.round(performance.now() - started)} ms`)
+  assert.equal(read.mock.calls.filter(c => String(c.arguments[0]).endsWith('problem.json')).length, 0)
+  for (const [index, response] of responses.entries()) {
+    assert.equal(response.status, 200)
+    const { problems, attempts, availableWorkbenches } = response.json()
+    assert.equal(availableWorkbenches, 0)
+    assert.ok(problems.find(p => p.id === 'blog-django').prompt.includes('Reproduce'))
+    assert.doesNotMatch(response.text, /instructor|debrief|ownerUid|variants/)
+    const own = results[index]?.status === 201 ? [results[index].json().id] : []
+    assert.deepEqual(attempts.map(a => a.id), own)
+  }
+  await store.finish(store.items.values().next().value, 'stopped')
+  assert.equal((await browse(cookies.at(-1))).json().availableWorkbenches, 1)
+  assert.equal((await create(cookies.at(-1))).status, 201)
+  await Promise.all(store.tasks.values())
 })
 
 test('simultaneous preparations share one reservation per signed-in learner', async t => {

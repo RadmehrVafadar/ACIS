@@ -1,6 +1,6 @@
 import { api, HttpError } from './model';
 
-export async function openStudioSession(idToken: string, offline: boolean, onStarting: () => void) {
+export async function openStudioSession(idToken: string, offline: boolean, onStarting: () => void, problemId?: string) {
   const credentials = { idToken };
   const login = (signal?: AbortSignal) =>
     api<{ email?: string; wakeRequired?: boolean }>('session', 'POST', credentials, signal);
@@ -12,7 +12,7 @@ export async function openStudioSession(idToken: string, offline: boolean, onSta
 
   const signal = AbortSignal.timeout(180000);
   try {
-    const wake = () => api('wake', 'POST', credentials, signal);
+    const wake = () => api('wake', 'POST', { ...credentials, problemId }, signal);
     await wake();
     onStarting();
     let recheckAt = Date.now() + 15000;

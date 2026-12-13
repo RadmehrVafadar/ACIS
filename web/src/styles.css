@@ -3,16 +3,16 @@
 }
 :root {
   color-scheme: dark;
-  --base: #191b24;
-  --panel: #20232e;
-  --elevated: #282b39;
-  --hover: #303545;
-  --field: #1b1e28;
-  --line: #383c4c;
+  --base: #101018;
+  --panel: #1a1a26;
+  --elevated: #242433;
+  --hover: #2b2a3d;
+  --field: #171721;
+  --line: #313143;
   --strong-line: #575e75;
   --text: #f1eff8;
-  --muted: #c0c2d2;
-  --quiet: #a2a6bc;
+  --muted: #bebdce;
+  --quiet: #a4a3b9;
   --accent: #beb0ff;
   --accent-hover: #cfc5ff;
   --tint: #363248;
@@ -60,7 +60,7 @@ html {
   scrollbar-color: var(--strong-line) var(--base);
 }
 body {
-  min-width: 320px;
+  min-width: 280px;
 }
 button,
 input,
@@ -1055,18 +1055,23 @@ iframe {
   flex-direction: column;
 }
 .coach-intro {
-  margin: auto 0;
-  padding: 24px 18px;
+  margin: auto;
+  padding: 24px;
+  max-width: 298px;
+  text-align: center;
 }
-.coach-star {
-  display: inline-grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  color: var(--accent);
-  background: var(--tint);
-  margin-bottom: 16px;
+.coach-cat {
+  width: 88px;
+  margin-bottom: 12px;
+  filter: drop-shadow(0 4px 14px #b589ff26);
+}
+.cat-eyes {
+  transform-origin: center 20px;
+  animation: blink 6s step-end infinite;
+}
+@keyframes blink {
+  60%, 65% { transform: scaleY(0.2); }
+  62%, 67% { transform: none; }
 }
 .coach-intro h2 {
   font-size: 22px;
@@ -1081,16 +1086,16 @@ iframe {
 }
 .composer-wrap {
   flex: none;
-  padding: 8px;
+  padding: 10px;
 }
 .composer {
-  padding: 7px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
   border: 1px solid var(--strong-line);
-  border-radius: 7px;
+  border-radius: 12px;
   background: var(--field);
 }
 .composer:focus-within {
@@ -1103,9 +1108,9 @@ iframe {
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 10px;
-  padding: 2px 3px;
-  border-radius: 3px;
+  font-size: 11px;
+  padding: 3px 5px;
+  border-radius: 5px;
 }
 .attach {
   border: 1px solid var(--line);
@@ -1737,7 +1742,7 @@ select[data-slot='native-select'] {
   text-underline-offset: 3px;
 }
 :root {
-  --teal: #92cfc4;
+  --teal: #68dfb9;
   --amber: #dbb987;
 }
 :root[data-theme='light'] {
@@ -1797,24 +1802,33 @@ select[data-slot='native-select'] {
   font-size: 14px;
 }
 .attempt-intro {
-  padding: 15px 0 26px;
-  border-bottom: 1px solid var(--line);
+  padding: clamp(22px, 3vw, 40px);
+  border-radius: 16px;
+}
+.attempt-intro.skyline::before {
+  background-image: linear-gradient(90deg, #100e31 18%, #100e31dd 43%, transparent 77%),
+    url('./toronto.webp');
 }
 .attempt-intro .metadata {
   margin-bottom: 14px;
   flex-wrap: wrap;
   gap: 4px 16px;
-  color: var(--accent);
+  color: #dfd4ff;
 }
 .attempt-intro .metadata > span {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 .attempt-intro h1 {
-  font-size: clamp(34px, 4vw, 54px);
+  font-size: clamp(28px, 3.6vw, 48px);
+  font-weight: 660;
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .attempt-intro p {
-  color: var(--muted);
+  color: #e0ddf4;
+  max-width: min(55%, 51ch);
 }
 .brief-document h2 {
   display: flex;
@@ -1829,6 +1843,7 @@ select[data-slot='native-select'] {
 .launch-panel {
   padding: 22px;
   border-radius: 14px;
+  border: 1px solid var(--line);
   background: var(--panel);
 }
 .launch-panel h2 {
@@ -1888,6 +1903,16 @@ select[data-slot='native-select'] {
   font-size: clamp(23px, 2.1vw, 30px);
 }
 @media (max-width: 719px) {
+  .attempt-intro.skyline::before {
+    background-position: center, 75% center;
+    opacity: 0.4;
+  }
+  .attempt-intro h1 .pixel-icon {
+    display: none;
+  }
+  .attempt-intro p {
+    max-width: 100%;
+  }
   .launch-layout {
     grid-template-columns: 1fr;
     gap: 24px;

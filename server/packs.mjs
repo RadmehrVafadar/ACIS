@@ -103,7 +103,7 @@ export function loadPublishedPack(id) {
   return pack
 }
 
-export function catalog() {
+export function catalog({ includeBriefs = false } = {}) {
   if (!fs.existsSync(packRoot)) return []
   return fs
     .readdirSync(packRoot, { withFileTypes: true })
@@ -119,6 +119,7 @@ export function catalog() {
               description: pack.description,
               runtime: pack.runtime,
               durationMinutes: pack.durationMinutes,
+              ...(includeBriefs && { prompt: pack.prompt }),
             },
           ]
       } catch {

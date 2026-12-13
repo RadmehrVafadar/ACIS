@@ -22,6 +22,10 @@ const elapsed = (a, now) => a.deadline && a.deadline <= now
 const unstartedTimeoutMs = 15 * 60_000
 const cleanupRetryMs = 60_000
 const ungraded = (reason) => reason === 'stopped' || reason === 'unstarted'
+const occupied = a => a.status !== 'review' && a.status !== 'stopped'
+export function studioFull() {
+  return Object.assign(fault('All workbenches are in use. Try again when a workspace is free.', 503), { retryAfter: 10 })
+}
 const titleLog = (text) =>
   stripVTControlCharacters(String(text))
     .split(/\r?\n/)
@@ -126,6 +130,11 @@ export class Attempts {
       .sort((a, b) => b.createdAt - a.createdAt)
       .map(attemptSummary)
   }
+  availableWorkbenches() {
+    let free = this.maxWorkbenches
+    for (const a of this.items.values()) if (occupied(a)) free--
+    return Math.max(0, free)
+  }
   lease(a, tab, { editor = true } = {}) {
     if (typeof tab !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(tab))
       throw fault('Open this session in the practice browser.', 400)
@@ -193,11 +202,9 @@ export class Attempts {
   create({ problemId = 'blog-django', seed } = {}, ownerUid) {
     const owner = this.owner(ownerUid)
     if (this.hosted) {
-      const occupied = [...this.items.values()].filter((a) => a.status !== 'review' && a.status !== 'stopped')
-      if (occupied.some((a) => a.ownerUid === owner))
+      if (this.items.values().some(a => a.ownerUid === owner && occupied(a)))
         throw fault('You already have an unfinished attempt. Open it from Recent attempts.', 409)
-      if (occupied.length >= this.maxWorkbenches)
-        throw fault('All workbenches are in use. Try again when a workspace is free.', 503)
+      if (!this.availableWorkbenches()) throw studioFull()
     }
     const nextSeed = seed ?? this.list(owner).filter((a) => a.problemId === problemId).length
     const pack = loadPublishedPack(problemId)

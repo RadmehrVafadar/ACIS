@@ -1,6 +1,6 @@
 # Studio wake-up
 
-An invited learner can open `https://studio.radmehr.ca` after idle shutdown, sign in with Google once and return to the original URL when ACIS is ready.
+A learner with access can open `https://studio.radmehr.ca` after idle shutdown, sign in with Google once and return to the original URL when ACIS is ready.
 
 ## How it works
 
@@ -8,7 +8,7 @@ The studio hostname reaches a Cloud Run service that can scale to zero.
 It proxies HTTPS to Caddy at the VM's reserved IP using the studio hostname for TLS verification and the HTTP Host header.
 The workspace wildcard continues to reach Caddy directly, including editor WebSockets.
 When the VM is offline the gateway serves the bundled sign-in screen, including for bookmarked attempts.
-Only a same-origin JSON `POST /api/wake` with a fresh, verified, invited Google ID token can start the configured VM.
+Only a same-origin JSON `POST /api/wake` with a fresh, verified Google ID token from an account allowed by the gateway can start the configured VM.
 Anonymous visits, health checks and workspace traffic never start it.
 Concurrent starts reuse a Compute Engine request ID for the same stopped boot.
 The browser waits for the controller's `/api/health`, exchanges the same ID token for its usual studio cookie, then reloads the bookmark.
@@ -84,6 +84,10 @@ Manage invitations with `gcloud secrets versions add acis-invites --project="$PR
 New sign-ins and wakes always read the current version.
 The controller shares reads for up to five seconds during existing sessions.
 
+If the controller has `ACIS_PUBLIC_SIGNUP=true`, enable public wake-up with `gcloud run services update acis-wake --project="$PROJECT" --region="$REGION" --update-env-vars=ACIS_PUBLIC_SIGNUP=true`.
+Any verified Google account can then start the VM, including after an operator or budget automation stops it.
+To restore invite-only wake-up, run the same command with `--remove-env-vars=ACIS_PUBLIC_SIGNUP` in place of `--update-env-vars=ACIS_PUBLIC_SIGNUP=true`.
+
 Check out the exact published release tag in a clean checkout before building the gateway.
 In the shell below, set `FIREBASE_KEY` and `FIREBASE_PROJECT` from the existing `ACIS_FIREBASE_API_KEY` and `ACIS_FIREBASE_PROJECT_ID` settings in the VM's `studio.env`.
 
@@ -127,11 +131,26 @@ gcloud iam service-accounts add-iam-policy-binding "$WAKE_SA" --member="serviceA
 gh variable set ACIS_WAKE_IMAGE --env production --body "$IMAGE"
 ```
 
+## Size the VM at startup
+
+Set `ACIS_DEMAND_SCALING=true` on both the controller and wake service after deploying a release that supports it.
+Remove any explicit `ACIS_MAX_WORKBENCHES` from the controller environment.
+Grant the wake service account `compute.instances.setMachineType` on this VM in addition to its existing start permissions.
+Configure the gateway with one Cloud Run instance so simultaneous requests are counted together.
+The gateway waits five seconds for distinct authenticated workspace selections while the VM is stopped.
+Three or more selections start an e2-standard-8 with eight workspace slots.
+A quieter boot selects e2-medium with two slots.
+A running VM is never resized, and extra learners can read briefs while waiting.
+The next quiet boot returns to e2-medium.
+Sizing is best effort and depends on VM quota and availability.
+Browsing the signed-in library does not start the VM.
+Opening a saved attempt or recent history starts it.
+
 ## Verify and roll back
 
 After a natural idle shutdown, a signed-out visit should show Google sign-in and a health probe should return HTTP 503 while the VM stays stopped.
-An uninvited sign-in must be denied.
-An invited sign-in should show **Starting the studio…** and reopen the same URL after the healthy controller creates its cookie.
+In invite-only mode, an uninvited sign-in must be denied.
+A sign-in allowed by the configured mode should show **Starting the studio…** and reopen the same URL after the healthy controller creates its cookie.
 Verify an editor WebSocket on its workspace hostname and confirm `systemctl is-active acis-idle-stop.timer` on the VM.
 For rollback, point the studio DNS record back at the reserved VM address and clear `ACIS_WAKE_IMAGE` to stop updating the gateway on releases.
 If reverting to a controller that only supports file-based invitations, restore the current invite list to its private file first.

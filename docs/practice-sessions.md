@@ -19,7 +19,17 @@ Set `ACIS_PORT` on the host to choose a different port.
 | `npm run mock -- --problem blog-node --seed 0` | Reproduce the documented Node.js publishing scenario. |
 | `npm run mock -- --problem blog-django --seed 1 --no-open` | Prepare another Django variant and print its local URL. |
 
-Choosing an exercise creates a new attempt and cycles through that pack's variants.
+**Start challenge** opens the same exercise and starter variant for everyone using the same catalog that day.
+The challenge changes at midnight UTC and uses the replay seed `daily-YYYY-MM-DD`.
+Choosing a card in **Practice library** cycles through that pack's variants instead.
+Search by exercise, topic or stack, or use **All stacks** to narrow the list.
+If the hosted studio is asleep, you can sign in and browse before choosing an exercise or opening **Recent attempts** to start the server.
+Google may ask you to sign in again after a longer pause.
+
+When all workspaces are busy, select **Read brief** or any exercise card to read the question.
+The visible library checks for openings every ten seconds.
+Choose **Prepare workspace** when one becomes available.
+Reading a brief does not reserve a spot or start the clock.
 To request a particular starter, pass `--problem` and `--seed` to the launcher.
 Select **Resume** to reopen the most recent active interview, or choose a specific session from **Recent attempts**.
 The same seed in the same pack version recreates the same starting code with fresh application data.
@@ -37,9 +47,9 @@ Another tab can take over after the previous editing lease expires.
 Taking over disconnects the previous editor and retains the files and running application.
 
 The workbench opens the question, README preview, and AI Assistant.
-Type a question into **ChatBot** for help with the exercise.
+Ask the **AI coach** for a hint in the **AI Assistant** pane.
 
-![Interview with Question on the left, the live editor in the center, and AI Assistant and Preview sharing the right pane](images/workbench.png)
+![Interview with Question on the left, the live editor in the center and the AI coach on the right](images/workbench.png)
 
 Drag **Preview** onto the **AI Assistant** tab to keep the editor visible while switching between the app and chat.
 All six tabs can move between the three panes or change order within a pane.
