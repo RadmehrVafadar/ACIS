@@ -9,7 +9,7 @@ import test from 'node:test'
 import { applicationDefault } from 'firebase-admin/app'
 import { Attempts } from '../server/attempts.mjs'
 import { HostedSessions, hostedConfig } from '../server/hosted.mjs'
-import { controllerServer } from '../server/http.mjs'
+import { controllerServer, listen } from '../server/http.mjs'
 
 async function start(t, server) {
   server.listen(0, '127.0.0.1')
@@ -59,6 +59,17 @@ test('hosted configuration requires HTTPS, sibling workspace origins and persist
     { ACIS_DATA_DIR: '' }, { ACIS_ALLOWED_EMAILS_FILE: 'relative' }, { ACIS_FIREBASE_API_KEY: '' },
     { FIREBASE_AUTH_EMULATOR_HOST: 'localhost:9099' },
   ]) assert.throws(() => hostedConfig({ ...valid, ...override }))
+})
+
+test('the hosted controller shuts down cleanly with fixed interview chat', async t => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'acis-shutdown-'))
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }))
+  // The unit suite runs before the UI build.
+  const exists = fs.existsSync
+  t.mock.method(fs, 'existsSync', file => String(file).endsWith(path.join('dist', 'index.html')) || exists(file))
+  const host = await listen(0, { config: { dataDir, maxWorkbenches: 2 } })
+  await host.close()
+  assert.equal(host.server.listening, false)
 })
 
 async function fixture(t, upstream, publicSignup = false, maxWorkbenches = 2) {
