@@ -83,7 +83,7 @@ async function routeWorkbench(context: BrowserContext, problems: Catalog['proble
           return reply({ files: ['README.md', 'blog/views.py'] });
         case 'chat': {
           lastChat = request.postDataJSON();
-          const content = 'Check the HTTP status and compare the saved object with the response.';
+          const content = 'Let’s keep our focus on the task.';
           attempt.chats = [
             {
               id: 'chat1',
@@ -622,7 +622,7 @@ test('the interview editor uses the full height and omits the header indicators 
   await expect(page.getByText(/^(Workspace|Autosave|AI-assisted interview)$/)).toHaveCount(0);
 });
 
-test('polling preserves editor and chat focus; grading, contextual coaching and submission use the active tab', async ({
+test('polling preserves editor and chat focus; grading, chat and submission use the active tab', async ({
   page,
   context,
 }, info) => {
@@ -646,19 +646,11 @@ test('polling preserves editor and chat focus; grading, contextual coaching and 
   await page.getByRole('button', { name: 'Hide assistant' }).click();
   await page.getByRole('button', { name: 'Toggle assistant' }).click();
   await expect(draft).toHaveValue('Why does the request fail?');
-  await page.getByRole('button', { name: 'Add Context' }).click();
-  await page.getByLabel('blog/views.py').check();
-  await page.getByLabel('Include the latest test output').check();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(
-    page.getByText('Check the HTTP status and compare the saved object with the response.'),
+    page.getByText('Let’s keep our focus on the task.'),
   ).toBeVisible();
-  expect(fixture.lastChat()).toMatchObject({
-    files: ['blog/views.py'],
-    includeTests: true,
-    provider: 'codex',
-  });
+  expect(fixture.lastChat()).toEqual({ message: 'Why does the request fail?' });
   await page.getByRole('button', { name: 'Run Tests', exact: true }).click();
   await expect(page.getByText('Expected 201, got 500')).toBeVisible();
   fixture.attempt.grade!.stale = true;
@@ -695,43 +687,6 @@ test('polling preserves editor and chat focus; grading, contextual coaching and 
   await expect(page.getByRole('heading', { name: 'Instructor debrief' })).toBeVisible();
 });
 
-for (const legacy of [false, true]) {
-  test(`hosted coaching defaults to Gemini with ${legacy ? 'old automatic settings' : 'a fresh browser'}`, async ({ page, context }) => {
-    const { catalog, lastChat } = await routeWorkbench(context);
-    catalog.providers = [
-      { id: 'openai', label: 'OpenAI', available: true, model: 'host-openai' },
-      { id: 'gemini', label: 'Gemini', available: true, model: 'gemini-test', connection: 'vertex' },
-    ];
-    await context.route(origin + '/api/session', route => route.fulfill({
-      json: { hosted: true, user: { email: 'alice@example.test' } },
-    }));
-    if (legacy) await page.addInitScript(() => {
-      if (!localStorage.getItem('acis-hosted-coach')) localStorage.setItem('acis-hosted-coach', JSON.stringify({
-        provider: 'openai', models: { gemini: 'old-browser-model' },
-      }));
-    });
-    await page.goto(origin + '/?attempt=test-attempt');
-    await page.getByRole('button', { name: 'Begin' }).click();
-    await page.getByRole('button', { name: 'Gemini', exact: true }).click();
-    const provider = page.getByLabel('Provider', { exact: true });
-    await expect(provider).toHaveValue('gemini');
-    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveCount(0);
-    await expect(page.getByText(/studio’s Google Cloud identity/)).toBeVisible();
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
-    await page.getByLabel('Message the AI assistant').fill('Where should I look?');
-    await page.getByRole('button', { name: 'Send message' }).click();
-    await expect(page.getByText('Check the HTTP status and compare the saved object with the response.')).toBeVisible();
-    expect(lastChat().provider).toBe('gemini');
-    expect(lastChat()).not.toHaveProperty('model');
-    await page.getByRole('button', { name: 'Gemini', exact: true }).click();
-    await provider.selectOption('openai');
-    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Done', exact: true }).click();
-    await page.reload();
-    await expect(page.getByRole('button', { name: 'OpenAI', exact: true })).toBeVisible();
-  });
-}
-
 test('the expired review centers the shield in its tile', async ({ page, context }, info) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'review';
@@ -767,7 +722,7 @@ test('the preparation mark rotates, pauses and respects reduced motion', async (
   await expect(logo).toBeVisible();
 });
 
-test('the dashboard groups the seed with the stack and duration and offers compact assistant settings', async ({ page, context }) => {
+test('the dashboard groups the seed with the stack and duration', async ({ page, context }) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'active';
   await page.goto(origin + '/?attempt=test-attempt#dashboard');
@@ -782,18 +737,16 @@ test('the dashboard groups the seed with the stack and duration and offers compa
   }
   const panel = page.locator('.launch-panel');
   await expect(panel.getByText(/configured|Replay seed|AI coach/)).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Assistant settings' }).click();
-  await expect(page.getByRole('dialog', { name: 'Assistant settings' })).toBeVisible();
 });
 
-test('a new chat invites a question without suggesting prompts', async ({ page, context }) => {
+test('a new chat shows its limits without suggesting prompts', async ({ page, context }) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'active';
   await page.goto(origin + '/?attempt=test-attempt');
   const intro = page.locator('.coach-intro');
   await expect(intro).toBeVisible();
   await expect(intro.getByRole('heading')).toHaveText('AI coach');
-  await expect(intro.getByText('Ask for a hint or share a file and the latest test output.')).toBeVisible();
+  await expect(intro.getByText('Fixed replies only.')).toBeVisible();
   await expect(intro.getByRole('button')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message the AI assistant' })).toBeEditable();
 });
@@ -847,10 +800,4 @@ test('refresh retains the editing lease, a second tab is blocked, and the narrow
   await page.getByRole('button', { name: 'Hide question' }).click();
   await page.getByRole('button', { name: 'Toggle assistant' }).click();
   await expect(page.getByLabel('Message the AI assistant')).toBeVisible();
-  await page.getByRole('button', { name: 'Help and settings' }).click();
-  await page.getByRole('button', { name: 'Assistant settings' }).click();
-  await page.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('gemini');
-  await expect(page.getByText(/Connection unavailable/)).toBeVisible();
-  await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByRole('button', { name: 'Set up an assistant connection' })).toBeVisible();
 });

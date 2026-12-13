@@ -117,10 +117,10 @@ test('hosted coaching enforces both rolling hourly limits across attempts, provi
   }
   now += 3600000 - 1
   await assert.rejects(ask(attempt('next')), { status: 429, message: /600/ })
-  assert.equal(http.mock.callCount(), 600)
+  assert.equal(http.mock.callCount(), 0)
   now++
   await ask(alice)
-  assert.equal(http.mock.callCount(), 601)
+  assert.equal(http.mock.callCount(), 0)
 })
 
 test('Codex receives stdin in a read-only context and only its assistant message is surfaced', async (t) => {

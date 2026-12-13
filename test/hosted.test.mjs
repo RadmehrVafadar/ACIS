@@ -188,7 +188,7 @@ test('simultaneous preparations share one reservation per signed-in learner', as
   await Promise.all(store.tasks.values())
 })
 
-test('an invited learner defaults to the studio Gemini model and receives the hourly limit', async t => {
+test('hosted chat bypasses Gemini and retains the hourly limit', async t => {
   const previous = process.env
   process.env = { ...previous, GEMINI_API_KEY: '', ACIS_VERTEX_PROJECT: 'acis-beta',
     ACIS_VERTEX_LOCATION: 'global', ACIS_VERTEX_MODEL: 'gemini-test', ACIS_VERTEX_MAX_OUTPUT_TOKENS: '512',
@@ -226,13 +226,13 @@ test('an invited learner defaults to the studio Gemini model and receives the ho
   const question = { model: 'old-browser-override', message: 'What should I check?', files: ['note.txt'], maxOutputTokens: 99999 }
   const reply = await post(route + '/chat', question)
   assert.equal(reply.status, 200, reply.text)
-  assert.equal(reply.json().content, 'Read the failing assertion.')
+  assert.equal(reply.json().content, 'Let’s keep our focus on the task.')
   for (let i = 1; i < 20; i++) assert.equal((await post(route + '/chat', question)).status, 200)
   const limited = await post(route + '/chat', question)
   assert.equal(limited.status, 429)
   assert.match(limited.json().error, /20 coach requests/)
-  assert.equal(adc.mock.callCount(), 20)
-  assert.equal(generate.mock.callCount(), 20)
+  assert.equal(adc.mock.callCount(), 0)
+  assert.equal(generate.mock.callCount(), 0)
 })
 
 test('Firebase account revocation and session expiry invalidate an existing site session', async t => {

@@ -15,7 +15,7 @@ import {
   sourceFiles,
 } from './files.mjs'
 import { loadPack, loadPublishedPack, materializeGold, patchVariant, variantFor } from './packs.mjs'
-import { answer } from './coach.mjs'
+import { answer, visibleChats } from './interview-chat.mjs'
 import { createVertexCoach } from './vertex.mjs'
 
 const elapsed = (a, now) => a.deadline && a.deadline <= now
@@ -69,14 +69,12 @@ export class Attempts {
     if (this.hosted && (!Number.isSafeInteger(this.maxWorkbenches) || this.maxWorkbenches < 1))
       throw new Error('Hosted workspace capacity must be a positive integer.')
     this.now = options.now || Date.now
-    this.answer = options.answer || answer
     this.items = new Map()
     this.leases = new Map()
     this.tasks = new Map()
     this.taskControllers = new Map()
     this.graders = new Map()
     this.finalizers = new Map()
-    this.requests = new Map()
     mkdir(this.dir)
     for (const a of options.records ?? savedAttempts(this.dir)) {
       if ((a.ownerUid != null) !== this.hosted) continue
@@ -345,7 +343,7 @@ export class Attempts {
       appStatus,
       testStatus,
       grade,
-      chats,
+      chats: visibleChats(chats),
       completionReason,
       elapsedSeconds: a.elapsedSeconds,
       review: status === 'review' || status === 'stopped' ? a.review : undefined,
@@ -485,7 +483,6 @@ export class Attempts {
     a.error = null
     this.persist(a)
     const job = (async () => {
-      this.requests.get(a.id)?.abort()
       this.taskControllers.get(a.id)?.abort()
       // Hosted editor access starts at Begin. Expired reservations have no learner edits to snapshot.
       const unstarted = a.completionReason === 'unstarted'
@@ -571,29 +568,21 @@ export class Attempts {
     }
     check(requests.filter((request) => request.uid === ownerUid), 20, 'You')
     check(requests, 600, 'The studio')
-    // Reserve on disk before provider I/O so simultaneous chats and controller restarts share the limits.
+    // Reserve on disk before recording the reply so simultaneous chats and controller restarts share the limits.
     requests.push({ uid: ownerUid, at: now })
     writeJson(file, requests)
   }
 
   async chat(a, body) {
     this.active(a)
-    if (this.requests.has(a.id)) throw fault('Wait for the current reply.', 409)
     const existing = body.chatId && a.chats.find((c) => c.id === body.chatId)
     if (body.chatId && !existing) throw fault('Chat not found.', 404)
     const chat = existing || { id: randomUUID(), messages: [] }
-    const controller = new AbortController()
-    this.requests.set(a.id, controller)
-    try {
-      const reserve = this.hosted ? () => this.reserveCoachRequest(a.ownerUid) : undefined
-      const content = await this.answer(a, body, chat.messages, controller.signal, this.vertex, reserve)
-      this.active(a)
-      chat.messages.push({ role: 'user', content: body.message.trim() }, { role: 'assistant', content })
-      if (!existing) a.chats.push(chat)
-      this.persist(a)
-      return { chatId: chat.id, content }
-    } finally {
-      this.requests.delete(a.id)
-    }
+    const content = answer(body.message)
+    if (this.hosted) this.reserveCoachRequest(a.ownerUid)
+    chat.messages.push({ role: 'user', content: body.message.trim() }, { role: 'assistant', content })
+    if (!existing) a.chats.push(chat)
+    this.persist(a)
+    return { chatId: chat.id, content }
   }
 }

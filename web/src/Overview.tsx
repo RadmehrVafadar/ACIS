@@ -12,7 +12,6 @@ import {
   GitBranch,
   MessageSquare,
   ShieldCheck,
-  SlidersHorizontal,
 } from '@keyline-icons/react/duotone';
 import { canStopAttempt, dateLabel, gradeLabel, runtimeName, statusLabel } from './model';
 import type { Attempt } from './model';
@@ -66,7 +65,6 @@ export function Dashboard({
   onSolve,
   onRetry,
   onStop,
-  onSettings,
 }: {
   attempt: Attempt;
   busy: boolean;
@@ -74,7 +72,6 @@ export function Dashboard({
   onSolve: () => void;
   onRetry: () => void;
   onStop: () => void;
-  onSettings: () => void;
 }) {
   const active = attempt.status === 'active',
     ready = attempt.status === 'ready',
@@ -121,9 +118,6 @@ export function Dashboard({
               Stop attempt
             </Button>
           )}
-          <button className="link-button launch-settings" onClick={onSettings}>
-            <SlidersHorizontal size={14} aria-hidden="true" /> Assistant settings
-          </button>
           {failed && (
             <span role="alert" className="notice danger">
               <CircleAlert size={16} /> Check the {logName.toLowerCase()}.

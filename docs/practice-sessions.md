@@ -47,7 +47,7 @@ Another tab can take over after the previous editing lease expires.
 Taking over disconnects the previous editor and retains the files and running application.
 
 The workbench opens the question, README preview, and AI Assistant.
-Ask the **AI coach** for a hint in the **AI Assistant** pane.
+The **AI Assistant** only acknowledges messages or declines to help.
 
 ![Interview with Question on the left, the live editor in the center and the AI coach on the right](images/workbench.png)
 

@@ -174,7 +174,8 @@ Submission and active interview expiry also release their containers and databas
 Each workbench or grader is capped at 1 GiB of RAM, and each application or database at 512 MiB.
 Each container gets one CPU, 256 processes and two rotating 5 MiB logs.
 Size the host for simultaneous graders and monitor free space on the persistent disk as saved work accumulates.
-The optional Gemini coach can use the studio VM’s identity with an invocation-only Vertex AI role.
+Interview chat uses fixed replies.
+The standalone Gemini adapter can use the studio VM’s identity with an invocation-only Vertex AI role.
 Configure its controller limits, run a live smoke test, and find its token usage in project billing using the [AI coach setup](ai-coach.md#configure-vertex-ai).
 
 ## Verify with two staging accounts
