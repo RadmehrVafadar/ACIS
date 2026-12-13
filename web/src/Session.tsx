@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import App from './App';
 import { api, errorMessage, HttpError, readRoute, type Problem } from './model';
@@ -6,14 +7,66 @@ import { Mark, Spinner } from './ui';
 import { openStudioSession } from './studio-sign-in';
 
 type FirebaseConfig = { apiKey: string; authDomain: string; projectId: string };
-type BrowseSession = { email: string; problems: Problem[]; credentials: () => Promise<string> };
+type BrowseSession = {
+  email: string;
+  problems: Problem[];
+  freshToken: () => string | null;
+  signIn: () => Promise<string>;
+};
 type SessionInfo =
   | { hosted: false }
   | { hosted: true; firebase: FirebaseConfig; user: { email: string } | null; offline?: boolean; coldLibrary?: boolean };
 
-function SignIn({ config, offline, onBrowse, onComplete }: {
+const startupHash = '#starting-studio';
+
+function openStudioWindow(url: string) {
+  const studio = window.open(url, '_blank', 'popup,width=1280,height=900');
+  if (studio) studio.opener = null;
+  return studio;
+}
+
+function StudioStartup({ href, inOtherWindow }: { href?: string; inOtherWindow?: boolean }) {
+  const heading = href ? 'Studio is ready' : 'Preparing your workspace';
+  useEffect(() => {
+    const previous = document.title;
+    document.title = heading + ' - ACIS';
+    return () => { document.title = previous; };
+  }, [heading]);
+  return (
+    <main className="gate studio-startup">
+      <div className="entrance-brand"><Mark /> ACIS</div>
+      <h1>{heading}</h1>
+      {href ? (
+        <Button asChild className="primary">
+          <a href={href} target="_blank" rel="noopener" onClick={event => {
+            if (openStudioWindow(href)) event.preventDefault();
+          }}>Open Studio</a>
+        </Button>
+      ) : (
+        <p role="status"><Spinner /> {inOtherWindow ? 'Your workspace is opening in a new window.' : 'Starting the studio…'}</p>
+      )}
+    </main>
+  );
+}
+
+function Entrance({ message, children }: { message: string; children: ReactNode }) {
+  return (
+    <main className="skyline entrance">
+      <div className="entrance-copy">
+        <div className="entrance-brand"><Mark /> ACIS</div>
+        <h1>AI Coding<br /><span>Interview Studio</span></h1>
+        <p>Debug a real codebase in your browser. Run tests, ask your AI coach for a hint, and review your fix.</p>
+        {message && <p role="alert" className="coach-error">{message}</p>}
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function SignIn({ config, offline, message, onBrowse, onComplete }: {
   config: FirebaseConfig;
   offline: boolean;
+  message: string;
   onBrowse?: (session: BrowseSession) => void;
   onComplete: (woke: boolean) => void;
 }) {
@@ -43,7 +96,7 @@ function SignIn({ config, offline, onBrowse, onComplete }: {
         // Keep credentials in this tab only. Allow three minutes for a cold boot within the five-minute login window.
         const until = Date.now() + 110000;
         const library = await api<Pick<BrowseSession, 'problems' | 'email'>>('wake', 'POST', { browse: true, idToken });
-        onBrowse({ ...library, credentials: () => Date.now() < until ? Promise.resolve(idToken) : getToken() });
+        onBrowse({ ...library, freshToken: () => Date.now() < until ? idToken : null, signIn: getToken });
       } else {
         onComplete(await openStudioSession(idToken, offline, () => setStarting(true)));
       }
@@ -54,9 +107,9 @@ function SignIn({ config, offline, onBrowse, onComplete }: {
       setStarting(false);
     }
   }
-  if (starting) return <p role="status"><Spinner /> Starting the studio…</p>;
+  if (starting) return <StudioStartup />;
   return (
-    <>
+    <Entrance message={message}>
       {error && <p className="coach-error" role="alert">{error}</p>}
       <Button className="login-button" disabled={busy || (!getToken && !error)} onClick={() => void submit()}>
         {(busy || (!getToken && !error)) && <Spinner />}
@@ -70,14 +123,19 @@ function SignIn({ config, offline, onBrowse, onComplete }: {
         )}
         {busy ? 'Signing in…' : error && !getToken ? 'Retry Google sign-in' : 'Sign in with Google'}
       </Button>
-    </>
+    </Entrance>
   );
 }
 
 export default function Session() {
+  return location.hash === startupHash ? <StudioStartup /> : <StudioSession />;
+}
+
+function StudioSession() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [browsing, setBrowsing] = useState<BrowseSession | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<'window' | 'page' | null>(null);
+  const [readyUrl, setReadyUrl] = useState('');
   const [message, setMessage] = useState('');
   const [request, setRequest] = useState<{ method: 'GET' | 'DELETE' }>({ method: 'GET' });
   const accountChanges = useRef<BroadcastChannel | null>(null);
@@ -85,6 +143,7 @@ export default function Session() {
     setMessage('');
     setBrowsing(null);
     setSession(null);
+    setReadyUrl('');
     setRequest({ method });
   }
   useEffect(() => {
@@ -122,63 +181,67 @@ export default function Session() {
   }, []);
   function signedIn(woke: boolean) {
     accountChanges.current?.postMessage('changed');
-    if (woke) window.location.reload();
+    if (woke) setReadyUrl(location.href);
     else refresh();
   }
 
   async function startStudio(problemId?: string, seed?: string) {
     if (!browsing || starting) return;
-    setStarting(true);
+    const token = browsing.freshToken();
+    // Keep the click available to Google if the learner needs to sign in again.
+    const studio = token ? openStudioWindow(new URL(startupHash, location.href).href) : null;
+    setStarting(studio ? 'window' : 'page');
     setMessage('');
     try {
-      const idToken = await browsing.credentials();
+      const idToken = token ?? await browsing.signIn();
       await openStudioSession(idToken, true, () => {}, problemId);
+      let destination = location.href;
       if (problemId) {
         try {
           const { id } = await api<{ id: string }>('attempts', 'POST', { problemId, seed });
-          accountChanges.current?.postMessage('changed');
-          window.location.replace('?attempt=' + encodeURIComponent(id));
-          return;
+          destination = new URL('?attempt=' + encodeURIComponent(id), destination).href;
         } catch (error) {
           // A returning learner or a full studio should see current attempts and availability.
           if (!(error instanceof HttpError && [409, 503].includes(error.status))) throw error;
         }
       }
-      signedIn(true);
+      accountChanges.current?.postMessage('changed');
+      if (studio && !studio.closed) {
+        studio.location.replace(destination);
+        refresh();
+      } else {
+        setReadyUrl(destination);
+      }
     } catch (error) {
+      studio?.close();
       setBrowsing(null);
-      setStarting(false);
       setMessage(errorMessage(error));
+    } finally {
+      setStarting(null);
     }
   }
 
+  if (readyUrl) return <StudioStartup href={readyUrl} />;
+  if (starting) return <StudioStartup inOtherWindow={starting === 'window'} />;
   if (session?.hosted === false) return <App />;
   if (session?.hosted && session.user)
     return <App account={{ email: session.user.email, onSignOut: () => refresh('DELETE') }} />;
-  if (browsing && !starting)
+  if (browsing)
     return <App account={{ email: browsing.email, onSignOut: () => refresh() }}
       sleeping={{ problems: browsing.problems, start: startStudio }} />;
+  if (session?.hosted)
+    return <SignIn config={session.firebase} offline={session.offline === true} message={message} onComplete={signedIn}
+      onBrowse={session.offline && session.coldLibrary && !readRoute().id ? setBrowsing : undefined} />;
   const signingOut = request.method === 'DELETE' && !session;
   return (
-    <main className="skyline entrance">
-      <div className="entrance-copy">
-        <div className="entrance-brand"><Mark /> ACIS</div>
-        <h1>AI Coding<br /><span>Interview Studio</span></h1>
-        <p>Debug a real codebase in your browser. Run tests, ask your AI coach for a hint, and review your fix.</p>
-        {message && <p role="alert" className="coach-error">{message}</p>}
-        {starting ? (
-          <p role="status"><Spinner /> Starting the studio…</p>
-        ) : session?.hosted ? (
-          <SignIn config={session.firebase} offline={session.offline === true} onComplete={signedIn}
-            onBrowse={session.offline && session.coldLibrary && !readRoute().id ? setBrowsing : undefined} />
-        ) : message ? (
-          <Button className="primary" onClick={() => refresh(request.method)}>
-            {signingOut ? 'Retry sign-out' : 'Retry connection'}
-          </Button>
-        ) : (
-          <p role="status"><Spinner /> {signingOut ? 'Signing out…' : 'Opening studio…'}</p>
-        )}
-      </div>
-    </main>
+    <Entrance message={message}>
+      {message ? (
+        <Button className="primary" onClick={() => refresh(request.method)}>
+          {signingOut ? 'Retry sign-out' : 'Retry connection'}
+        </Button>
+      ) : (
+        <p role="status"><Spinner /> {signingOut ? 'Signing out…' : 'Opening studio…'}</p>
+      )}
+    </Entrance>
   );
 }

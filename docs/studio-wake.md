@@ -1,6 +1,6 @@
 # Studio wake-up
 
-A learner with access can open `https://studio.radmehr.ca` after idle shutdown, sign in with Google once and return to the original URL when ACIS is ready.
+A learner with access can open `https://studio.radmehr.ca` after idle shutdown, sign in with Google, and open the workspace or bookmark in a separate Studio window.
 
 ## How it works
 
@@ -11,7 +11,9 @@ When the VM is offline the gateway serves the bundled sign-in screen, including 
 Only a same-origin JSON `POST /api/wake` with a fresh, verified Google ID token from an account allowed by the gateway can start the configured VM.
 Anonymous visits, health checks and workspace traffic never start it.
 Concurrent starts reuse a Compute Engine request ID for the same stopped boot.
-The browser waits for the controller's `/api/health`, exchanges the same ID token for its usual studio cookie, then reloads the bookmark.
+The browser waits for the controller's `/api/health` and exchanges the same ID token for its usual studio cookie.
+Choosing an exercise or opening recent attempts from the sleeping library opens a Studio window with a workspace preparation screen.
+For a bookmark, a renewed Google sign-in, or a blocked window, choose **Open Studio** when the controller is ready.
 If readiness times out, the learner can retry sign-in.
 The VM's existing `acis-idle-stop.timer` still powers it off after two hours of inactivity and protects timed interviews.
 An invited sign-in can also start a VM that an operator or budget automation powered off.
@@ -150,7 +152,8 @@ Opening a saved attempt or recent history starts it.
 
 After a natural idle shutdown, a signed-out visit should show Google sign-in and a health probe should return HTTP 503 while the VM stays stopped.
 In invite-only mode, an uninvited sign-in must be denied.
-A sign-in allowed by the configured mode should show **Starting the studio…** and reopen the same URL after the healthy controller creates its cookie.
+A sign-in allowed by the configured mode should show **Preparing your workspace** during startup and offer **Open Studio** after the healthy controller creates its cookie.
+Check that the new window opens the original URL and a choice from the sleeping library opens the selected workspace.
 Verify an editor WebSocket on its workspace hostname and confirm `systemctl is-active acis-idle-stop.timer` on the VM.
 For rollback, point the studio DNS record back at the reserved VM address and clear `ACIS_WAKE_IMAGE` to stop updating the gateway on releases.
 If reverting to a controller that only supports file-based invitations, restore the current invite list to its private file first.
