@@ -192,6 +192,25 @@ test('a library tab left open across a release can enter the workbench without r
   expect(documents).toEqual([origin + '/']);
 });
 
+test('only the library loads the catalog when opening and revisiting an attempt', async ({ page, context }) => {
+  const { attempt } = await routeWorkbench(context);
+  let requests = 0;
+  page.on('request', request => {
+    if (request.url() === origin + '/api/catalog') requests++;
+  });
+
+  await page.goto(origin + '/?attempt=' + attempt.id);
+  const begin = page.getByRole('button', { name: 'Begin', exact: true });
+  await expect(begin).toBeEnabled();
+  expect(requests).toBe(0);
+
+  await page.getByRole('button', { name: 'AI Coding Interview Studio - Practice library' }).click();
+  const history = page.getByRole('complementary', { name: 'Recent attempts' });
+  await history.getByRole('button', { name: /Post Creation Django/ }).click();
+  await expect(begin).toBeEnabled();
+  expect(requests).toBe(1);
+});
+
 test('API selection during Run survives startup on a resumed attempt', async ({ page, context }) => {
   const { attempt } = await routeWorkbench(context);
   attempt.status = 'active';
