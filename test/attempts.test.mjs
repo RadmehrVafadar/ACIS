@@ -99,6 +99,7 @@ test('hosted attempts keep their verified owner and per-user exercise history ac
 
   const localStore = new Attempts(runtime, { ...options, maxWorkbenches: 1 })
   assert.deepEqual(localStore.list().map((item) => item.id), [local.id])
+  assert.deepEqual(localStore.catalog(), { attempts: localStore.list(), availableWorkbenches: undefined })
   assert.throws(() => localStore.get(bob.id), { status: 404 })
   const freshLocal = localStore.create({ ownerUid: 'bob' })
   await localStore.tasks.get(freshLocal.id)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,6 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { Client } from 'pg'
 import { Attempts } from '../server/attempts.mjs'
 import { openAttempts } from '../server/attempt-store.mjs'
+import { application } from '../server/http.mjs'
 import { testDatabase } from './support/postgres.mjs'
 
 const databaseTest = { skip: !process.env.ACIS_TEST_DATABASE_URL }
@@ -65,6 +67,40 @@ test('independent controllers reserve one attempt per owner and observe the same
   assert.equal((await other.get(a.id, 'alice')).status, 'stopped')
   const again = await other.create({}, 'alice')
   assert.equal(again.seed, '1')
+})
+
+test('one hosted catalog read reports global capacity and only the signed-in history', databaseTest, async t => {
+  const { open } = await fixture(t)
+  const owner = await open('owner'), reader = await open('reader')
+  const a = await owner.create({}, 'alice')
+  await owner.tasks.get(a.id)
+  await owner.flush()
+
+  let uid = 'bob'
+  const sessions = { config: {}, authenticate: async () => ({ uid }) }
+  const server = application(reader, sessions).listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  sessions.config.app = new URL('http://127.0.0.1:' + server.address().port)
+  const query = t.mock.method(reader.client, 'query')
+  async function browse() {
+    const before = query.mock.callCount()
+    const response = await fetch(new URL('/api/catalog', sessions.config.app))
+    assert.equal(response.status, 200)
+    const { attempts, availableWorkbenches } = await response.json()
+    assert.equal(query.mock.callCount() - before, 1)
+    return { ids: attempts.map(item => item.id), availableWorkbenches }
+  }
+  assert.deepEqual(await browse(), { ids: [], availableWorkbenches: 1 })
+  uid = 'alice'
+  assert.deepEqual(await browse(), { ids: [a.id], availableWorkbenches: 1 })
+  await owner.finish(a, 'stopped')
+  await owner.flush()
+  assert.deepEqual(await browse(), { ids: [a.id], availableWorkbenches: 2 })
+  const next = await owner.create({}, 'alice')
+  await owner.tasks.get(next.id)
+  await owner.flush()
+  assert.deepEqual(await browse(), { ids: [next.id, a.id], availableWorkbenches: 1 })
 })
 
 test('a replacement controller recovers saved code, deadlines and graded history on the retained volume', databaseTest, async t => {
