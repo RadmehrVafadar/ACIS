@@ -16,6 +16,7 @@ PostgreSQL records the current VM hostname alongside that assignment.
 A PostgreSQL session lock permits one running controller for that host ID.
 The database records the volume identity from `$ACIS_DATA_DIR/attempts/.acis-volume.json` so a replacement can detect an empty or incorrect disk before serving.
 Any controller can read the signed-in learner's catalog and completed reviews.
+The library reads studio-wide capacity and the signed-in learner's history in one query, so both reflect the same PostgreSQL snapshot.
 Live editor requests and Docker operations belong to the assigned host.
 
 The editor saves directly to files on the retained volume.

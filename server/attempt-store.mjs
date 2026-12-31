@@ -9,6 +9,8 @@ import { loadPublishedPack } from './packs.mjs'
 const markerName = '.acis-volume.json'
 const schema = fs.readFileSync(new URL('./attempt-schema.sql', import.meta.url), 'utf8')
 const unfinished = "summary->>'status' NOT IN ('review', 'stopped')"
+const occupancy = `SELECT count(*) AS occupied FROM acis_attempts WHERE ${unfinished}`
+const historyOrder = "(summary->>'createdAt')::bigint DESC, id"
 const admissionLock = "SELECT pg_advisory_xact_lock(hashtext(current_schema() || '.acis.attempts'), 0)"
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const ended = a => a.status === 'review' || a.status === 'stopped'
@@ -202,10 +204,23 @@ class DatabaseAttempts extends Attempts {
     return attempt
   }
 
+  async catalog(ownerUid) {
+    const owner = this.owner(ownerUid)
+    await this.flush()
+    // Keep the capacity row even for a learner with no history.
+    const { rows } = await this.runQuery(client => client.query(
+      `SELECT capacity.occupied, summary FROM (${occupancy}) capacity
+       LEFT JOIN acis_attempts ON owner_uid = $1
+       ORDER BY ${historyOrder}`, [owner]))
+    return {
+      availableWorkbenches: Math.max(0, this.maxWorkbenches - Number(rows[0].occupied)),
+      attempts: rows[0].summary === null ? [] : rows.map(row => row.summary),
+    }
+  }
+
   async availableWorkbenches() {
     await this.flush()
-    const { rows } = await this.runQuery(client => client.query(
-      `SELECT count(*) AS occupied FROM acis_attempts WHERE ${unfinished}`))
+    const { rows } = await this.runQuery(client => client.query(occupancy))
     return Math.max(0, this.maxWorkbenches - Number(rows[0].occupied))
   }
 
@@ -213,7 +228,7 @@ class DatabaseAttempts extends Attempts {
     const owner = this.owner(ownerUid)
     await this.flush()
     const { rows } = await this.runQuery(client => client.query(
-      "SELECT summary FROM acis_attempts WHERE owner_uid = $1 ORDER BY (summary->>'createdAt')::bigint DESC, id", [owner]))
+      `SELECT summary FROM acis_attempts WHERE owner_uid = $1 ORDER BY ${historyOrder}`, [owner]))
     return rows.map(r => r.summary)
   }
 

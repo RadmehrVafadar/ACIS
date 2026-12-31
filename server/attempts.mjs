@@ -128,6 +128,12 @@ export class Attempts {
       .sort((a, b) => b.createdAt - a.createdAt)
       .map(attemptSummary)
   }
+  catalog(ownerUid) {
+    return {
+      availableWorkbenches: this.hosted ? this.availableWorkbenches() : undefined,
+      attempts: this.list(ownerUid),
+    }
+  }
   availableWorkbenches() {
     let free = this.maxWorkbenches
     for (const a of this.items.values()) if (occupied(a)) free--

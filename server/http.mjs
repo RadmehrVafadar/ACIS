@@ -84,11 +84,11 @@ export function application(attempts, sessions, gateway) {
   const briefs = sessions && catalog({ includeBriefs: true })
   const published = briefs?.map(({ prompt: _prompt, ...problem }) => problem)
   app.get('/api/catalog', async (req, res) => {
-    const availableWorkbenches = sessions ? await attempts.availableWorkbenches() : undefined
+    const { availableWorkbenches, attempts: history } = await attempts.catalog(req.ownerUid)
     res.json({
       problems: availableWorkbenches === 0 ? briefs : published ?? catalog(),
       availableWorkbenches,
-      attempts: await attempts.list(req.ownerUid),
+      attempts: history,
       providers: providers(Boolean(sessions), attempts.vertex),
     })
   })
