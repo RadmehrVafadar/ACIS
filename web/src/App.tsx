@@ -89,13 +89,13 @@ export default function App({ account, sleeping }: {
     }
   }, []);
   useEffect(() => {
-    if (sleeping) return;
+    if (sleeping || route.id) return;
     void loadCatalog();
     function refreshLibrary() {
       if (!document.hidden && !catalogRequest.current) void loadCatalog();
     }
-    const interval = route.id ? undefined : window.setInterval(refreshLibrary, 10000);
-    if (!route.id) document.addEventListener('visibilitychange', refreshLibrary);
+    const interval = window.setInterval(refreshLibrary, 10000);
+    document.addEventListener('visibilitychange', refreshLibrary);
     return () => {
       catalogRequest.current?.abort();
       clearInterval(interval);

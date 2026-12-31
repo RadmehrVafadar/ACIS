@@ -153,6 +153,8 @@ The studio accepts two unfinished attempts by default.
 Setup, grading and failed cleanup continue to occupy both the learner's slot and a studio slot until cleanup succeeds.
 If a learner tries to prepare another workspace, the controller returns HTTP 409 and directs them to **Recent attempts**.
 With no slots left, the library shows the learner-facing briefs and checks availability every ten seconds while visible.
+Opening an attempt skips the catalog request for studio capacity and attempt history.
+Returning to the library refreshes both immediately.
 Each preparation request still checks the limit and ownership, so two learners cannot claim the last slot.
 A request that loses that race returns HTTP 503 with `Retry-After: 10`.
 The controller loads validated catalog descriptions once per release and verifies the pack again on launch.
